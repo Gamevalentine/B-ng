@@ -39,6 +39,7 @@ import { Emotion, EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_val
 import { live2dMotionMagicProfiles, useLive2DMotionMagic, useLive2DMotionMagicSettings } from '../../features/motions/live2d'
 import { getDefinedProvider } from '../../libs/providers/providers'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID } from '../../libs/providers/providers/official'
+import { inferBongSpokenEmotion } from '../../libs/speech/bong-spoken-emotion'
 import { bindSpeakingStateToPlaybackManager } from '../../libs/speech/playback-speaking-state'
 import { createStageTtsSession } from '../../libs/speech/tts-session'
 import { getSpeechBusContext, speechOutputGetPlaybackState } from '../../services/speech/bus'
@@ -476,6 +477,10 @@ async function playFunction(item: Parameters<Parameters<typeof createPlaybackMan
     }
 
     try {
+      if (stageModelRenderer.value === 'live2d' && companionEmotion.value.name === 'neutral') {
+        const emotion = inferBongSpokenEmotion(item.text ?? '')
+        if (emotion !== 'neutral') showCompanionEmotion(emotion, 0.75)
+      }
       source.start(0)
     }
     catch {
