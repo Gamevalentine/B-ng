@@ -62,6 +62,7 @@ const routeHeaderMetadata = computed(() => {
 })
 
 const navItems: SettingsNavItem[] = [
+  { label: 'Lịch nhắc việc', to: '/settings/reminders', icon: 'i-solar:calendar-line-duotone', match: path => path === '/settings/reminders' },
   {
     label: 'Tổng quan',
     to: '/settings',
@@ -149,7 +150,7 @@ function handleSearchEnter() {
             <div class="bong-brand__mascot bong-brand__mascot--image">
               <img
                 v-if="!logoFailed"
-                src="/bong-mascot.webp"
+                :src="'./bong-mascot.webp'"
                 alt=""
                 @error="logoFailed = true"
               >

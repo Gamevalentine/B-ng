@@ -69,6 +69,14 @@ const {
   live2dShadowEnabled,
 } = storeToRefs(useSettingsLive2d())
 const universalMotionEnabled = computed(() => live2dMotionDriver.value === 'universal')
+const companionFrameLimit = computed(() => {
+  const limit = live2dMaxFps.value
+  // Only the companion Stage passes companionAttention. Keep editor previews
+  // and explicit lower user frame limits unchanged.
+  if (props.companionAttention !== 'idle' || props.nowSpeaking || activeCursorPosition.value || (props.companionEmotion?.intensity ?? 0) > 0)
+    return limit
+  return limit > 0 ? Math.min(limit, 24) : 24
+})
 const {
   screenAmbientLightBacklight,
   screenAmbientLightBaseCurve,
@@ -151,7 +159,7 @@ defineExpose({
       :width="width"
       :height="height"
       :resolution="live2dRenderScale"
-      :max-fps="live2dMaxFps"
+      :max-fps="companionFrameLimit"
       @error="emit('error', $event)"
     >
       <Live2DModel

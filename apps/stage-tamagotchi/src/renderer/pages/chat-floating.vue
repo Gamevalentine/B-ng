@@ -241,7 +241,7 @@ function moveByKeyboard(delta: WindowDelta) {
               ]"
               @click="sessionsDrawerOpen = true"
             >
-              <img :src="'./bong-logo.webp'" alt="" class="size-7 shrink-0 rounded-full object-cover" />
+              <img :src="'./bong-mascot.webp'" alt="" class="size-7 shrink-0 rounded-full object-cover" />
               <span class="truncate text-sm font-medium">{{ activeCard?.name === 'AIRI' ? 'BÔNG' : activeCard?.name || 'BÔNG' }}</span>
             </button>
             <ChatSpeechMuteButton :class="['shrink-0 rounded-full!']" />

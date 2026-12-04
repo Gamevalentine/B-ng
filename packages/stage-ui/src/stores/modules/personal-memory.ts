@@ -12,6 +12,7 @@ export interface PersonalMemoryEntry {
   key: string
   value: string
   confidence: number
+  important?: boolean
   source: 'user-explicit' | 'user-pattern'
   createdAt: number
   updatedAt: number
@@ -20,6 +21,10 @@ export interface PersonalMemoryEntry {
 const MAX_MEMORIES = 80
 const MAX_MEMORY_VALUE_LENGTH = 280
 const CONTEXT_MEMORY_LIMIT = 24
+
+function memoryOrder(a: PersonalMemoryEntry, b: PersonalMemoryEntry) {
+  return Number(!!b.important) - Number(!!a.important) || b.updatedAt - a.updatedAt
+}
 
 const SENSITIVE_PATTERN = /(?:password|passcode|mật\s*khẩu|otp|one[- ]?time password|api\s*key|access\s*token|refresh\s*token|secret|private\s*key|seed\s*phrase|cvv|cvc|số\s*thẻ|card\s*number)/i
 
@@ -47,6 +52,8 @@ function isSafeToRemember(value: string) {
   const normalized = trimMemoryValue(value)
   return normalized.length >= 2
     && !SENSITIVE_PATTERN.test(normalized)
+    && !/(?:AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[0-9A-Za-z]{30,}|sk-[0-9A-Za-z_-]{25,}|Bearer\s+[\w.-]{15,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(normalized)
+    && !/\b\d{13,19}\b/.test(normalized)
     && !/https?:\/\/\S+[?&](?:token|key|secret)=/i.test(normalized)
 }
 
@@ -58,7 +65,11 @@ function splitCandidates(message: string) {
     .slice(0, 12)
 }
 
-function buildContext(entries: PersonalMemoryEntry[]) {
+function memoryTokens(text: string) {
+  return new Set(text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi,'d').toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length >= 2 && !['anh','em','toi','minh','cua','la','va','co','cho','ve','mot','nay','nhung','gi','khong','ban'].includes(t)))
+}
+
+function buildContext(entries: PersonalMemoryEntry[], query = '') {
   if (!entries.length)
     return ''
 
@@ -72,14 +83,20 @@ function buildContext(entries: PersonalMemoryEntry[]) {
     explicit: 6,
   }
 
-  const selected = [...entries]
+  const queryTokens = memoryTokens(query)
+  const relevance = (entry: PersonalMemoryEntry) => [...memoryTokens(entry.value + ' ' + entry.key)].filter(t=>queryTokens.has(t)).length
+  const selected = [...entries].filter(is => !queryTokens.size || relevance(is) > 0 || is.important || is.kind === 'profile' || is.kind === 'preference')
     .sort((a, b) => {
+      const relevanceDelta = relevance(b) - relevance(a)
+      if (relevanceDelta) return relevanceDelta
+      const importance = Number(!!b.important) - Number(!!a.important)
+      if (importance) return importance
       const kindDelta = priority[a.kind] - priority[b.kind]
       if (kindDelta !== 0)
         return kindDelta
       return b.updatedAt - a.updatedAt
     })
-    .slice(0, CONTEXT_MEMORY_LIMIT)
+    .slice(0, queryTokens.size ? 12 : CONTEXT_MEMORY_LIMIT)
 
   return [
     '## Trí nhớ dài hạn cục bộ về anh',
@@ -103,11 +120,14 @@ export const usePersonalMemoryStore = defineStore('personal-memory', () => {
 
   const contextText = computed(() => enabled.value ? buildContext(entries.value) : '')
 
+  function contextFor(query: string) { return enabled.value ? buildContext(entries.value, query) : '' }
+
   function upsertMemory(input: {
     kind: PersonalMemoryKind
     key: string
     value: string
     confidence?: number
+    important?: boolean
     source?: PersonalMemoryEntry['source']
   }) {
     const value = trimMemoryValue(input.value)
@@ -124,6 +144,7 @@ export const usePersonalMemoryStore = defineStore('personal-memory', () => {
     if (current) {
       if (current.value === value) {
         current.updatedAt = now
+        current.important = input.important ?? current.important
         entries.value = [...entries.value]
         return false
       }
@@ -132,6 +153,7 @@ export const usePersonalMemoryStore = defineStore('personal-memory', () => {
       current.updatedAt = now
       current.confidence = input.confidence ?? current.confidence
       current.source = input.source ?? current.source
+      current.important = input.important ?? current.important
       entries.value = [...entries.value]
       return true
     }
@@ -143,16 +165,21 @@ export const usePersonalMemoryStore = defineStore('personal-memory', () => {
         key: input.key,
         value,
         confidence: input.confidence ?? 0.9,
+        important: input.important ?? false,
         source: input.source ?? 'user-pattern',
         createdAt: now,
         updatedAt: now,
       },
       ...entries.value,
     ]
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .sort(memoryOrder)
       .slice(0, MAX_MEMORIES)
 
     return true
+  }
+
+  function setImportant(id: string, important: boolean) {
+    entries.value = entries.value.map(e => e.id === id ? { ...e, important } : e)
   }
 
   function removeById(id: string) {
@@ -163,12 +190,13 @@ export const usePersonalMemoryStore = defineStore('personal-memory', () => {
     entries.value = []
   }
 
-  function rememberExplicit(value: string) {
+  function rememberExplicit(value: string, kind: PersonalMemoryKind = 'explicit', important = false) {
     if (!enabled.value)
       return false
 
     return upsertMemory({
-      kind: 'explicit',
+      kind,
+      important,
       key: value,
       value,
       confidence: 1,
@@ -284,7 +312,7 @@ export const usePersonalMemoryStore = defineStore('personal-memory', () => {
     }
 
     if (changes)
-      entries.value = [...entries.value].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_MEMORIES)
+      entries.value = [...entries.value].sort(memoryOrder).slice(0, MAX_MEMORIES)
 
     return changes
   }
@@ -293,10 +321,12 @@ export const usePersonalMemoryStore = defineStore('personal-memory', () => {
     enabled,
     entries,
     contextText,
+    contextFor,
     upsertMemory,
     rememberExplicit,
     learnFromUserMessage,
     removeById,
+    setImportant,
     clear,
   }
 }, {

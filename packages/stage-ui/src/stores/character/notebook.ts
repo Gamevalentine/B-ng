@@ -301,6 +301,13 @@ export const useCharacterNotebookStore = defineStore('character-notebook', () =>
     return true
   }
 
+  function cancelLocalReminder(taskId: string) {
+    const task = tasks.value.find(item => item.id === taskId && item.metadata?.bongLocalReminder === true)
+    if (!task) return
+    task.status = 'dropped'
+    task.updatedAt = Date.now()
+  }
+
   function markTaskDone(taskId: string) {
     const task = tasks.value.find(item => item.id === taskId)
     if (!task)
@@ -364,7 +371,7 @@ export const useCharacterNotebookStore = defineStore('character-notebook', () =>
 
   function getDueTasks(now: number, windowMs: number) {
     return tasks.value.filter((task) => {
-      if (task.status !== 'scheduled' || typeof task.dueAt !== 'number')
+      if (task.metadata?.bongLocalReminder === true || task.status !== 'scheduled' || typeof task.dueAt !== 'number')
         return false
       const dueAt = task.dueAt
       if (dueAt > now + windowMs)
@@ -1118,6 +1125,7 @@ export const useCharacterNotebookStore = defineStore('character-notebook', () =>
     addDiaryEntry,
     addFocusEntry,
     scheduleTask,
+    cancelLocalReminder,
     markTaskDone,
     requeueTask,
     markTaskNotified,

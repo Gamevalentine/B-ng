@@ -27,7 +27,7 @@ interface Props {
 
 const props = defineProps<Props>()
 const isBongDesktop = import.meta.env.RUNTIME_ENVIRONMENT === 'electron'
-const bongLogo = isBongDesktop ? new URL('./bong-logo.webp', document.baseURI).href : ''
+const bongLogo = isBongDesktop ? new URL('./bong-mascot.webp', document.baseURI).href : ''
 const { t } = useI18n()
 const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
@@ -107,7 +107,11 @@ function handleLocalSetup() {
         :duration="500"
         :class="['mb-1', 'flex', 'justify-center', 'md:mb-4', 'md:pt-8', 'lg:pt-16']"
       >
-        <img :src="isBongDesktop ? bongLogo : onboardingLogo" :alt="isBongDesktop ? 'BÔNG' : 'AIRI'" max-h="50" aspect-square h-auto w-auto select-none object-cover>
+        <div v-if="isBongDesktop" class="flex flex-col items-center gap-3">
+          <img :src="bongLogo" alt="Nhân vật BÔNG" class="h-28 w-28 rounded-3xl object-contain md:h-36 md:w-36" />
+          <span class="text-4xl font-bold tracking-tight text-emerald-700 dark:text-emerald-300 md:text-5xl">BÔNG</span>
+        </div>
+        <img v-else :src="onboardingLogo" alt="AIRI" max-h="50" aspect-square h-auto w-auto select-none object-cover>
       </div>
       <h2
         v-motion
@@ -126,7 +130,7 @@ function handleLocalSetup() {
         :delay="100"
         :class="['text-sm', 'text-neutral-600', 'md:text-lg', 'dark:text-neutral-400']"
       >
-        {{ t('settings.dialogs.onboarding.description') }}
+        {{ isBongDesktop ? 'Trợ lý cá nhân của anh. Thiết lập AI khi anh sẵn sàng.' : t('settings.dialogs.onboarding.description') }}
       </p>
     </div>
     <div :class="['flex', 'flex-col', 'gap-3', 'md:flex-row', 'm-2']">
@@ -151,7 +155,7 @@ function handleLocalSetup() {
           duration: 500,
           delay: 250,
         }"
-        :label="t('settings.dialogs.onboarding.setupWithoutSigningIn')"
+        :label="isBongDesktop ? 'Kết nối AI' : t('settings.dialogs.onboarding.setupWithoutSigningIn')"
         :class="['flex-1']"
         @click="handleLocalSetup"
       />

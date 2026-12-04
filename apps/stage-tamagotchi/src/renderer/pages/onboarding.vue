@@ -56,9 +56,10 @@ async function handleConfigured() {
     :class="bgClass"
   >
     <div class="min-h-8 w-full flex-shrink-0 select-none drag-region" :class="bgClass" />
-    <div class="mx-8 mb-8 mt-2 min-h-0 flex flex-1 flex-col">
+    <div class="mx-8 mb-3 mt-2 min-h-0 flex flex-1 flex-col">
       <OnboardingScreen :extra-steps="extraSteps" @skipped="handleSkipped" @configured="handleConfigured" />
     </div>
+    <button type="button" class="mx-auto mb-4 rounded-lg px-4 py-2 text-sm text-neutral-500 hover:text-emerald-700 focus-visible:outline" @click="handleSkipped">Vào BÔNG trước · thiết lập AI sau</button>
   </div>
 </template>
 

@@ -490,7 +490,7 @@ export const useChatStore = defineStore('chat', () => {
     getSystemPromptSupplement: () => llmToolsetPromptsStore.activeToolsetPrompt,
     runtimeContextProviders: [
       () => createRuntimePromptContext(runtimePrompt.value),
-      () => createPersonalMemoryContext(personalMemoryStore.contextText),
+      query => createPersonalMemoryContext(personalMemoryStore.contextFor(query)),
       createMinecraftContext,
     ],
     createId: nanoid,

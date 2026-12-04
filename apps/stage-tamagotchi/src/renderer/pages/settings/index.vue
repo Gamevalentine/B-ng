@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { usePersonalMemoryStore } from '@proj-airi/stage-ui/stores/modules/personal-memory'
+import { useCharacterNotebookStore } from '@proj-airi/stage-ui/stores/character'
+import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
 import { IconItem } from '@proj-airi/stage-ui/components'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { computed, ref } from 'vue'
@@ -9,6 +12,10 @@ const router = useRouter()
 const resolveAnimation = ref<() => void>()
 const { t } = useI18n()
 const settingsStore = useSettings()
+const memory = usePersonalMemoryStore()
+const notebook = useCharacterNotebookStore()
+const onboarding = useOnboardingStore()
+const quickLinks = computed(() => [{title:'Kết nối AI', detail:onboarding.hasEssentialProviderConfigured ? 'Đã cấu hình' : 'Thiết lập nhà cung cấp',to:'/settings/modules/consciousness'}, {title:'Trí nhớ',detail:memory.entries.length + ' ký ức',to:'/settings/memory'}, {title:'Lịch nhắc việc',detail:notebook.tasks.filter(t=>t.metadata?.bongLocalReminder === true && t.status === 'scheduled').length + ' lời nhắc',to:'/settings/reminders'},{title:'Giọng nói và quyền riêng tư',detail:'Mai Chi · Microphone · Chủ động',to:'/settings/system/general'}])
 
 const removeBeforeEach = router.beforeEach(async (_, __, next) => {
   if (!settingsStore.usePageSpecificTransitions || settingsStore.disableTransitions) {
@@ -39,7 +46,17 @@ const settings = computed(() => {
 
 <template>
   <div flex="~ col gap-4" font-normal>
-    <div />
+    <section class="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+      <div class="flex items-center gap-3">
+        <img :src="'./bong-mascot.webp'" alt="" class="size-14 rounded-xl object-contain">
+        <div><h2 class="text-xl font-bold">Trung tâm BÔNG</h2><p class="text-sm text-neutral-500">Tất cả thiết lập trợ lý cá nhân của anh.</p></div>
+      </div>
+      <div class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <button v-for="link in quickLinks" :key="link.to" type="button" class="rounded-xl border border-emerald-100 bg-white p-3 text-left hover:border-emerald-500 dark:border-emerald-900 dark:bg-neutral-900" @click="router.push(link.to)">
+          <strong class="text-sm">{{ link.title }}</strong><p class="mt-1 text-xs text-neutral-500">{{ link.detail }}</p>
+        </button>
+      </div>
+    </section>
     <div flex="~ col gap-4" pb-12>
       <IconItem
         v-for="(setting, index) in settings"

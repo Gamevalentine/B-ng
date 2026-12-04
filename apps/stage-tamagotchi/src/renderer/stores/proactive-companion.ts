@@ -373,9 +373,10 @@ function findImagePath(value: unknown): string | undefined {
 }
 
 export const useProactiveCompanionStore = defineStore('proactive-companion', () => {
-  const enabled = useLocalStorage('airi-proactive-enabled', true)
-  const observationEnabled = useLocalStorage('airi-proactive-observation-enabled', true)
+  const enabled = useLocalStorage('airi-proactive-enabled', false)
+  const observationEnabled = useLocalStorage('airi-proactive-observation-enabled', false)
   const mode = useLocalStorage<CompanionMode>('airi-proactive-mode', 'normal')
+  const manualWakeAt = useLocalStorage('bong/manual-wake-at', 0)
   const proactivityLevel = useLocalStorage<ProactivityLevel>('airi-proactivity-level', 'moderate')
   const addressPreference = useLocalStorage('bong-address-style', 'em-anh')
   const proactivityTiming = computed(() => resolveProactivityTiming(proactivityLevel.value))
@@ -637,10 +638,7 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
       return
     }
 
-    if (phase.value === 'sleeping' && !visible.value) {
-      scheduleWakeAfterSleep()
-      return
-    }
+    if (phase.value === 'sleeping' && !visible.value) return
 
     if (announce && enabled.value && mode.value !== 'silent') {
       await speak(
@@ -666,6 +664,11 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
     await setVisible(true)
     scheduleRest()
 
+    if (!enabled.value || !activeConsciousnessProvider.value || !activeConsciousnessModel.value || mode.value === 'silent') {
+      phase.value = 'idle'
+      scheduleNextCheckIn()
+      return
+    }
     const desktopContext = await observeDesktop()
     const instruction = reason === 'returned'
       ? 'Anh vừa quay lại dùng máy sau khi rời đi một lúc. Chào anh tự nhiên và nếu ngữ cảnh màn hình cho thấy việc gì rõ ràng thì hỏi hoặc đề nghị giúp.'
@@ -1417,15 +1420,19 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
 
     ticking = true
     try {
+      if (mode.value === 'sleep') {
+        if (manualWakeAt.value && Date.now() >= manualWakeAt.value) {
+          manualWakeAt.value = 0
+          mode.value = 'normal'
+          await wakeNow()
+        } else if (phase.value !== 'sleeping' || visible.value) await enterSleep('manual', false)
+        return
+      }
       if (!enabled.value) {
         phase.value = 'idle'
         return
       }
 
-      if (mode.value === 'sleep') {
-        await enterSleep('manual', false)
-        return
-      }
 
       const now = Date.now()
       let idleSeconds: number
@@ -1665,16 +1672,21 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
   }
 
   async function wakeNow() {
+    manualWakeAt.value = 0
+    if (mode.value === 'sleep') mode.value = 'normal'
     sleepUntil.value = 0
     nextEligibleAt.value = 0
     ignoredCount.value = 0
-    await wakeAndCheckIn('scheduled')
+    await setVisible(true)
+    phase.value = 'idle'
+    scheduleRest()
   }
 
   return {
     enabled,
     observationEnabled,
     mode,
+    manualWakeAt,
     proactivityLevel,
     phase,
     ignoredCount,

@@ -2,9 +2,11 @@
 import SettingsGeneralFields from '@proj-airi/stage-pages/components/settings-general-fields.vue'
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { usePersonalMemoryStore } from '@proj-airi/stage-ui/stores/modules/personal-memory'
 import { useCharacterNotebookStore } from '@proj-airi/stage-ui/stores/character'
 import { FieldCheckbox, FieldSelect } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
+import { useLocalStorage } from '@vueuse/core'
 import { computed, onMounted, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
@@ -14,6 +16,7 @@ import BongAudioSetup from '../../../components/BongAudioSetup.vue'
 import {
   electron,
   electronAppGetLaunchAtLogin,
+  electronOpenSettings,
   electronAppIconGet,
   electronAppIconSet,
   electronAppSetLaunchAtLogin,
@@ -23,6 +26,9 @@ import { useProactiveCompanionStore } from '../../../stores/proactive-companion'
 const { t } = useI18n()
 const proactiveCompanion = useProactiveCompanionStore()
 const notebook = useCharacterNotebookStore()
+const memory = usePersonalMemoryStore()
+const bargeEnabled = useLocalStorage('bong/voice-stop-enabled', false)
+const openBongSettings = useElectronEventaInvoke(electronOpenSettings)
 const { enabled: proactiveEnabled, observationEnabled, mode: proactiveMode } = storeToRefs(proactiveCompanion)
 const approvalQueue = computed(() => notebook.approvals
   .filter(approval => approval.status === 'pending' || approval.status === 'approved' || approval.status === 'executing')
@@ -200,19 +206,33 @@ function clearActivityLog() {
 <template>
   <SettingsGeneralFields>
     <template #additional-fields>
+      <section class="mb-4 rounded-2xl border border-emerald-200 p-4 dark:border-emerald-900">
+        <h3 class="text-base font-semibold">BÔNG · Trợ lý cá nhân</h3>
+        <p class="mt-1 text-sm text-neutral-500">Quản lý kết nối AI, giọng nói, trí nhớ và quyền chủ động tại đây.</p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button type="button" class="rounded-lg bg-emerald-700 px-3 py-2 text-sm text-white" @click="openBongSettings({ route: '/settings/modules/consciousness' })">Kết nối AI</button>
+          <button type="button" class="rounded-lg border border-neutral-300 px-3 py-2 text-sm" @click="openBongSettings({ route: '/settings/memory' })">Trí nhớ · {{ memory.entries.length }} mục</button>
+        </div>
+        <button type="button" class="mt-3 rounded-lg border px-3 py-2 text-sm" @click="openBongSettings({ route: '/settings/reminders' })">Lịch nhắc việc</button>
+        <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="bargeEnabled" type="checkbox"> Ngắt lời bằng giọng nói (thử nghiệm)</label>
+        <p class="text-xs text-neutral-500">Bật microphone và nhận diện offline, dùng tai nghe. Khi BÔNG nói, gọi “Bông ơi, dừng lại”. Không tự bật micro.</p>
+        <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="memory.enabled" type="checkbox"> Cho phép ghi nhớ hội thoại</label>
+        <p class="mt-1 text-xs text-neutral-500">Trí nhớ lưu trên máy; thông tin phù hợp có thể được gửi làm ngữ cảnh cho AI đã kết nối. Anh có thể xem và xóa từng mục.</p>
+      </section>
       <BongAudioSetup />
       <FieldCheckbox
         v-model="proactiveEnabled"
-        label="AIRI chủ động"
-        description="Cho phép AIRI tự thức dậy, hỏi thăm, nhắc việc, đi ngủ và xuất hiện lại theo ngữ cảnh."
+        label="BÔNG chủ động"
+        description="Cho phép BÔNG tự thức dậy, hỏi thăm, nhắc việc, đi ngủ và xuất hiện lại theo ngữ cảnh."
       />
       <FieldCheckbox
         v-model="observationEnabled"
         label="Quan sát màn hình"
         description="Cho phép AIRI xem ứng dụng/cửa sổ đang dùng và chụp ảnh màn hình tạm thời khi cần hiểu ngữ cảnh."
       />
-      <FieldSelect
-        v-model="proactiveMode"
+        <div class="flex flex-wrap gap-2 py-2"><button type="button" class="rounded-lg border px-3 py-2 text-sm" @click="proactiveCompanion.manualWakeAt = Date.now() + 15 * 60_000; proactiveMode = 'sleep'">Nghỉ 15 phút</button><button type="button" class="rounded-lg border px-3 py-2 text-sm" @click="proactiveCompanion.manualWakeAt = 0; proactiveMode = 'sleep'">Ngủ đến khi gọi</button><button type="button" class="rounded-lg bg-emerald-700 px-3 py-2 text-sm text-white" @click="proactiveCompanion.manualWakeAt = 0; proactiveMode = 'normal'">Đánh thức BÔNG</button></div>
+        <FieldSelect
+          v-model="proactiveMode"
         label="Chế độ đồng hành"
         :options="proactiveModeOptions"
       />

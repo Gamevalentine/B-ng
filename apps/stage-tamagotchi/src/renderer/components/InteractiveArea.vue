@@ -356,7 +356,7 @@ defineExpose({
           ]"
         >
           <div :class="['chat-empty-state-icon size-14 flex items-center justify-center rounded-2xl bg-primary-100/60 text-primary-500 dark:bg-primary-900/30']">
-            <img :src="'./bong-logo.webp'" alt="BÔNG" class="size-14 rounded-2xl object-cover" />
+            <img :src="'./bong-mascot.webp'" alt="BÔNG" class="size-14 rounded-2xl object-cover" />
           </div>
           <span :class="['font-cute text-xl text-neutral-700 dark:text-neutral-200']">{{ assistantLabel || 'BÔNG' }}</span>
           <p :class="['chat-empty-state-description text-sm text-neutral-500 dark:text-neutral-400']">

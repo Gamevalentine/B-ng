@@ -644,4 +644,14 @@ describe('character notebook persistence and due tasks', () => {
     expect(workflow.revisionCount).toBe(0)
     expect(store.activityLog.some(item => item.kind === 'workflow-recurrence-advanced')).toBe(true)
   })
+  it('keeps local reminders separate from AI-driven reminders and supports cancellation', () => {
+    const store = useCharacterNotebookStore()
+    const task = store.scheduleTask({ title: 'Local test', dueAt: Date.now(), metadata: { bongLocalReminder: true } })
+    expect(store.getDueTasks(Date.now(), 60000)).toHaveLength(0)
+    store.markTaskNotified(task.id, Number.MAX_SAFE_INTEGER)
+    expect(store.tasks[0]?.lastNotifiedAt).toBeDefined()
+    store.cancelLocalReminder(task.id)
+    expect(store.tasks[0]?.status).toBe('dropped')
+  })
+
 })

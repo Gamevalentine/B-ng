@@ -24,12 +24,13 @@ import { WidgetStage } from '@proj-airi/stage-ui/components/scenes'
 import { useVoiceInputSession } from '@proj-airi/stage-ui/composables'
 import { useCanvasPixelIsTransparentAtPoint } from '@proj-airi/stage-ui/composables/canvas-alpha'
 import { useSpeakingStore } from '@proj-airi/stage-ui/stores/audio'
+import { useSpeechOutputControlStore } from '@proj-airi/stage-ui/stores/speech-output-control'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useHearingSpeechInputPipeline, useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
-import { refDebounced, useBroadcastChannel } from '@vueuse/core'
+import { refDebounced, useBroadcastChannel, useLocalStorage } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, shallowRef, toRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -39,12 +40,15 @@ import ControlsIslandRoot from '../components/stage-islands/controls-island/cont
 import ControlsIsland from '../components/stage-islands/controls-island/index.vue'
 import ResourceStatusIsland from '../components/stage-islands/resource-status-island/index.vue'
 
-import { electronAppIsWayland, electronOpenOnboarding } from '../../shared/eventa'
+import { electronAppIsWayland, electronOpenSettings } from '../../shared/eventa'
 import { useModelSettingsRuntimeOwner } from '../composables/model-settings-runtime-owner'
 import { useScreenAmbientLight } from '../composables/use-screen-ambient-light'
 import { stageOpaqueAttribute } from '../composables/use-stage-painted-mask'
 import { useControlsIslandStore } from '../stores/controls-island'
 import { useStageWindowLifecycleStore } from '../stores/stage-window-lifecycle'
+import { useCharacterNotebookStore } from '@proj-airi/stage-ui/stores/character'
+import { parseBongReminder } from '../utils/bong-reminder-phrase'
+import { isBongStopPhrase } from '../utils/bong-stop-phrase'
 import { normalizeBongWakePhrase } from '../utils/bong-transcript'
 import { resolveFadeOnHoverInteraction } from '../utils/fade-on-hover'
 import { shouldSampleStageTransparency } from '../utils/stage-three-transparency'
@@ -74,7 +78,7 @@ const isIgnoringMouseEvents = ref(false)
 const shouldFadeOnCursorWithin = ref(false)
 
 const onboardingStore = useOnboardingStore()
-const openOnboarding = useElectronEventaInvoke(electronOpenOnboarding)
+const openBongSettings = useElectronEventaInvoke(electronOpenSettings)
 
 const { isOutside: isOutsideWindow } = useElectronMouseInWindow()
 // The island already pairs its cursor signal with a DOM one and owns that decision, so
@@ -381,8 +385,29 @@ const { error: transcriptionError, supportsStreamInput } = storeToRefs(hearingPi
 const transcriptionConsumerId = 'stage-tamagotchi:voice-input'
 const chatStore = useChatStore()
 const chatSession = useChatSessionStore()
+const speechOutput = useSpeechOutputControlStore()
+const notebook = useCharacterNotebookStore()
+const bargeEnabled = useLocalStorage('bong/voice-stop-enabled', false)
+let reminderTimer: ReturnType<typeof setInterval> | undefined
+function checkLocalReminders() {
+  const now = Date.now()
+  for (const task of notebook.tasks) {
+    if (task.metadata?.bongLocalReminder !== true || task.status !== 'scheduled' || !task.dueAt || task.dueAt > now || task.lastNotifiedAt) continue
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('BÔNG nhắc việc', { body: task.title })
+      else toast.info('BÔNG nhắc: ' + task.title, { duration: 15000 })
+      notebook.markTaskNotified(task.id, Number.MAX_SAFE_INTEGER)
+    } catch { toast.info('BÔNG nhắc: ' + task.title); notebook.markTaskNotified(task.id, Number.MAX_SAFE_INTEGER) }
+  }
+}
+onMounted(() => { checkLocalReminders(); reminderTimer = setInterval(checkLocalReminders, 10000) })
+async function interruptBong() {
+  speechOutput.requestStopSpeaking('manual-all')
+  await chatStore.cancelPendingSends(chatStore.activeSendSessionId ?? chatSession.activeSessionId)
+}
 const streamingTranscriptionUnavailable = ref(false)
 const shouldUseStreamInput = computed(() => supportsStreamInput.value && !!stream.value && !streamingTranscriptionUnavailable.value)
+const canVoiceStop = computed(() => bargeEnabled.value && enabled.value && shouldUseStreamInput.value && ['sherpaw-transcription','bong-zipformer-vi-local'].includes(activeTranscriptionProvider.value ?? '') && stream.value?.getAudioTracks().some(t => t.getSettings().echoCancellation === true))
 const voiceTranscriptBuffer = createTranscriptBuffer({
   // Recorder fallback only: reduce the wait after the final ASR fragment.
   flushDelayMs: 500,
@@ -467,7 +492,7 @@ function reportVoiceInputFailure(action: string, error: unknown) {
  */
 function isVoiceInputSuppressed(now = Date.now()) {
   return shouldSuppressVoiceInput({
-    assistantSpeaking: nowSpeaking.value,
+    assistantSpeaking: nowSpeaking.value && !canVoiceStop.value,
     suppressedUntil: assistantSpeechSuppressedUntil.value,
   }, now)
 }
@@ -598,6 +623,14 @@ function postSpeakerCaption(text: string, operation: NonNullable<CaptionChannelE
  */
 async function sendVoiceInputTextToChat(text: string) {
   try {
+    const reminder = parseBongReminder(text)
+    if (reminder) {
+      if (window.confirm('Tạo lời nhắc: ' + reminder.title + '\n' + new Date(reminder.dueAt).toLocaleString('vi-VN') + '?')) {
+        notebook.scheduleTask({ ...reminder, autonomy: 'remind', metadata: { bongLocalReminder: true } })
+        toast.success('Đã lưu lời nhắc: ' + reminder.title)
+      }
+      return
+    }
     await chatStore.send({
       sessionId: chatSession.activeSessionId,
       text,
@@ -610,7 +643,8 @@ async function sendVoiceInputTextToChat(text: string) {
 
 /** Sends completed streaming-ASR sentences to captions and chat. */
 function handleStreamingSentenceEnd(delta: string) {
-  if (isVoiceInputSuppressed())
+  if (canVoiceStop.value && isBongStopPhrase(delta)) { void interruptBong().catch(error => reportVoiceInputFailure('interrupt', error)); return }
+  if (nowSpeaking.value || isVoiceInputSuppressed())
     return
 
   const finalText = normalizeBongWakePhrase(delta)
@@ -627,7 +661,7 @@ function handleStreamingSentenceEnd(delta: string) {
 
 /** Replaces the caption with the provider's current volatile transcript. */
 function handleStreamingTranscriptionUpdate(text: string) {
-  if (isVoiceInputSuppressed())
+  if (nowSpeaking.value || isVoiceInputSuppressed())
     return
 
   replaceHearingInput(text)
@@ -636,7 +670,7 @@ function handleStreamingTranscriptionUpdate(text: string) {
 
 /** Publishes the provider's final streaming-ASR text to the caption overlay. */
 function handleStreamingSpeechEnd(text: string) {
-  if (isVoiceInputSuppressed())
+  if (nowSpeaking.value || isVoiceInputSuppressed())
     return
 
   postSpeakerCaption(normalizeBongWakePhrase(text), 'replace')
@@ -782,6 +816,7 @@ watch([activeTranscriptionProvider, activeTranscriptionModel, supportsStreamInpu
 watch(nowSpeaking, async (speaking) => {
   if (speaking) {
     clearAssistantSpeechResumeTimer()
+    if (canVoiceStop.value) return
     try {
       await voiceInputInteractionLifecycle.stop({ flushTranscript: false })
     }
@@ -792,16 +827,21 @@ watch(nowSpeaking, async (speaking) => {
   }
 
   assistantSpeechSuppressedUntil.value = assistantSpeechCooldownDeadline()
+  if (canVoiceStop.value) {
+    try { await voiceInputInteractionLifecycle.stop({ flushTranscript: false }) }
+    catch (error) { reportVoiceInputFailure('reset listening', error) }
+  }
   scheduleAssistantSpeechResume()
 })
 
-onMounted(() => {
-  if (onboardingStore.needsOnboarding) {
-    openOnboarding()
-  }
+watch(canVoiceStop, (allowed) => {
+  if (!allowed && nowSpeaking.value) void voiceInputInteractionLifecycle.stop({ flushTranscript: false }).catch(error => reportVoiceInputFailure('pause listening', error))
 })
 
+// BÔNG opens directly into the companion. AI setup stays available in settings.
+
 onUnmounted(() => {
+  if (reminderTimer) clearInterval(reminderTimer)
   removeStreamingTranscriptionConsumer(transcriptionConsumerId)
   for (const [timer, sourceId] of hearingInputClearTimers) {
     clearTimeout(timer)
@@ -849,9 +889,11 @@ const cursorPosition = computed(() => ({
   >
     <div v-show="!settingsStore.streamerMode" ref="hearingStatusElement" :class="['absolute bottom-3 left-1/2 z-30 w-fit -translate-x-1/2']">
       <HearingStatus align="center" />
+      <button v-if="nowSpeaking" type="button" class="mt-1 rounded-full bg-emerald-700 px-3 py-2 text-xs font-medium text-white" @click="interruptBong">Dừng nói để anh nói</button>
     </div>
     <div v-show="!settingsStore.streamerMode" ref="authStatusElement" :class="['absolute left-1/2 top-3 z-40 w-fit -translate-x-1/2']">
       <AuthStatusIsland />
+      <button v-if="!onboardingStore.hasEssentialProviderConfigured && !onboardingStore.hasEssentialProviderCredentialConfigured" type="button" class="mt-1 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs text-emerald-800 shadow-sm dark:bg-neutral-900 dark:text-emerald-200" @click="openBongSettings({ route: '/settings/modules/consciousness' })">Kết nối AI</button>
     </div>
     <!-- Stage is always in DOM so TresCanvas can measure dimensions -->
     <div

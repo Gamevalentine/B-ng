@@ -6,8 +6,7 @@ import { nanoid } from 'nanoid'
 const PERSONAL_MEMORY_CONTEXT_ID = 'system:airi-personal-memory'
 
 export function createPersonalMemoryContext(memoryText: string): ContextMessage | undefined {
-  if (!memoryText.trim())
-    return undefined
+  // Replace stale memory context even after the user disables or deletes memory.
 
   return {
     id: nanoid(),
@@ -16,7 +15,7 @@ export function createPersonalMemoryContext(memoryText: string): ContextMessage 
     metadata: {
       source: { id: PERSONAL_MEMORY_CONTEXT_ID },
     },
-    text: memoryText,
+    text: memoryText || 'Không có ký ức cá nhân được cung cấp cho lượt này.',
     createdAt: Date.now(),
   }
 }

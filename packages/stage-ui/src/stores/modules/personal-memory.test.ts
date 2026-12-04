@@ -58,4 +58,43 @@ describe('personal memory store', () => {
     const restored = usePersonalMemoryStore()
     expect(restored.contextText).toContain('anh thích được trả lời ngắn gọn')
   })
+  it('does not store raw credential-shaped strings without a secret label', () => {
+    const store = usePersonalMemoryStore()
+    const dummyCredential = 'AIza' + 'X'.repeat(35)
+    expect(store.rememberExplicit(dummyCredential)).toBe(false)
+    expect(store.entries).toHaveLength(0)
+  })
+
+  it('stops learning and providing memory context when disabled', () => {
+    const store = usePersonalMemoryStore()
+    expect(store.rememberExplicit('Anh thích câu trả lời ngắn.')).toBe(true)
+    store.enabled = false
+    expect(store.learnFromUserMessage('Tôi thích màu xanh.')).toBe(0)
+    expect(store.contextText).toBe('')
+    expect(store.entries).toHaveLength(1)
+  })
+
+  it('keeps categorized important memories at the front of context', () => {
+    const store = usePersonalMemoryStore()
+    expect(store.rememberExplicit('Mục tiêu kiểm thử BÔNG', 'goal', true)).toBe(true)
+    store.rememberExplicit('Sở thích thử nghiệm', 'preference')
+    expect(store.entries[0]?.kind).toBe('goal')
+    expect(store.contextText.indexOf('Mục tiêu kiểm thử')).toBeLessThan(store.contextText.indexOf('Sở thích thử nghiệm'))
+    store.setImportant(store.entries[0]!.id, false)
+    expect(store.entries.some(e => e.important)).toBe(false)
+  })
+
+  it('retrieves relevant Vietnamese memories and keeps important ones', () => {
+    const store = usePersonalMemoryStore()
+    store.rememberExplicit('Lịch ôn thi hóa sinh', 'work')
+    store.rememberExplicit('Địa điểm du lịch biển', 'work')
+    store.rememberExplicit('Ưu tiên nghỉ ngơi', 'goal', true)
+    const context = store.contextFor('on thi hoa sinh')
+    expect(context).toContain('Lịch ôn thi hóa sinh')
+    expect(context).toContain('Ưu tiên nghỉ ngơi')
+    expect(context).not.toContain('Địa điểm du lịch biển')
+    store.enabled = false
+    expect(store.contextFor('hóa sinh')).toBe('')
+  })
+
 })

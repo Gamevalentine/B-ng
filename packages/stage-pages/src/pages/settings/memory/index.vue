@@ -13,6 +13,9 @@ const { entries, enabled } = storeToRefs(store)
 const search = ref('')
 const filter = ref('all')
 const newMemory = ref('')
+const newKind = ref<PersonalMemoryKind>('explicit')
+const important = ref(false)
+const importantOnly = ref(false)
 const labels: Record<PersonalMemoryKind, string> = {
   profile: 'Thông tin',
   preference: 'Sở thích',
@@ -25,9 +28,10 @@ const labels: Record<PersonalMemoryKind, string> = {
 const visibleEntries = computed(() => {
   const term = search.value.trim().toLocaleLowerCase('vi')
   return entries.value.filter(entry =>
-    (filter.value === 'all' || entry.kind === filter.value)
+    (!importantOnly.value || entry.important)
+    && (filter.value === 'all' || entry.kind === filter.value)
     && (!term || `${entry.value} ${labels[entry.kind]}`.toLocaleLowerCase('vi').includes(term)),
-  ).toSorted((a, b) => b.updatedAt - a.updatedAt)
+  ).toSorted((a, b) => Number(!!b.important) - Number(!!a.important) || b.updatedAt - a.updatedAt)
 })
 
 function addMemory() {
@@ -38,7 +42,7 @@ function addMemory() {
     toast.error('Hãy bật bộ nhớ trước khi thêm ký ức.')
     return
   }
-  if (!store.rememberExplicit(value)) {
+  if (!store.rememberExplicit(value, newKind.value, important.value)) {
     toast.error('Không thể lưu. Tránh mật khẩu, OTP, API key, dữ liệu nhạy cảm hoặc nội dung trùng lặp.')
     return
   }
@@ -84,6 +88,8 @@ function clearAll() {
     <form class="bong-memory-add" @submit.prevent="addMemory">
       <label for="bong-new-memory">Thêm điều BÔNG cần nhớ</label>
       <textarea id="bong-new-memory" v-model="newMemory" rows="3" maxlength="280" placeholder="Ví dụ: Anh thích được trả lời ngắn gọn, rõ ràng." />
+      <label>Chủ đề <select v-model="newKind"><option v-for="(label, kind) in labels" :key="kind" :value="kind">{{ label }}</option></select></label>
+      <label class="flex items-center gap-2 text-sm"><input v-model="important" type="checkbox"> Ký ức quan trọng</label>
       <div class="bong-memory-actions">
         <small>Không nhập mật khẩu, OTP, API key hoặc dữ liệu nhạy cảm. Tối đa 280 ký tự.</small>
         <button type="submit" :disabled="!enabled || !newMemory.trim()">
@@ -98,6 +104,7 @@ function clearAll() {
         <span i-solar:trash-bin-trash-line-duotone /> Xóa tất cả
       </button>
     </div>
+    <label class="flex items-center gap-2 text-sm"><input v-model="importantOnly" type="checkbox"> Chỉ xem mục quan trọng</label>
     <div class="bong-memory-filters">
       <input v-model="search" type="search" aria-label="Tìm ký ức" placeholder="Tìm ký ức...">
       <select v-model="filter" aria-label="Lọc loại ký ức">
@@ -122,6 +129,7 @@ function clearAll() {
             <span class="bong-memory-kind">{{ labels[entry.kind] }}</span><time :datetime="new Date(entry.updatedAt).toISOString()">{{ new Date(entry.updatedAt).toLocaleString('vi-VN') }}</time>
           </div>
           <p>{{ entry.value }}</p>
+          <button type="button" class="text-sm" :aria-pressed="!!entry.important" @click="store.setImportant(entry.id, !entry.important)">{{ entry.important ? '★ Quan trọng' : '☆ Đánh dấu quan trọng' }}</button>
           <small>{{ entry.source === 'user-explicit' ? 'Do anh yêu cầu ghi nhớ' : 'Được nhận diện từ hội thoại' }}</small>
         </div>
         <button type="button" :aria-label="`Xóa ký ức: ${entry.value.slice(0, 40)}`" @click="removeMemory(entry.id, entry.value)">

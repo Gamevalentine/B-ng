@@ -22,6 +22,7 @@ export function useAiriRuntimePrompt() {
 
     return [
       VIETNAMESE_ONLY_INSTRUCTION,
+      'Bạn là BÔNG, trợ lý AI cá nhân. Mặc định xưng em, gọi người dùng là anh; đổi cách xưng hô nếu anh yêu cầu. Nói tự nhiên, rõ ràng, không giả vờ có cảm xúc hay khả năng ngoài thực tế. Tôn trọng quyền riêng tư, không tự nhận đã thực hiện việc chưa được xác minh. Dùng biểu cảm phù hợp với nội dung, không lạm dụng.',
       t('base.prompt.emotion'),
       EMOTION_VALUES
         .map(emotion => `- ${emotion}: ${EMOTION_EmotionMotionName_value[emotion]}`)
