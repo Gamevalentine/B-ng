@@ -52,6 +52,8 @@ const props = withDefaults(defineProps<{
   app?: Application
   mouthOpenSize?: number
   nowSpeaking?: boolean
+  companionAttention?: 'idle' | 'listening' | 'thinking'
+  companionEmotion?: { name: string, intensity: number }
   width: number
   height: number
   paused?: boolean
@@ -438,6 +440,12 @@ async function performModelLoad() {
       lastUpdateTime,
     })
 
+    const companionOriginalParameters = new Map<string, number>()
+    motionManagerUpdate.register((ctx) => {
+      for (const [id, value] of companionOriginalParameters)
+        ctx.model.setParameterValueById(id, value)
+      companionOriginalParameters.clear()
+    }, 'pre')
     motionManagerUpdate.register(useMotionUpdatePluginBeatSync(beatSync), 'pre')
     motionManagerUpdate.register(useMotionUpdatePluginIdleDisable(), 'pre')
     motionManagerUpdate.register(useMotionUpdatePluginIdleFocus(), 'post')
@@ -446,6 +454,36 @@ async function performModelLoad() {
     // Blink second: reads post-expression eye values, Multiply-modulates on top.
     // This ensures blink respects expression state (0 × blinkFactor = 0).
     motionManagerUpdate.register(useMotionUpdatePluginExpression(expressionController), 'final')
+    // Companion expressions use standard Cubism parameters, not motion names
+    // that may be absent from the selected character. The blink and lip-sync
+    // plugins still run afterwards and retain control of their own channels.
+    const expressionTargets: Record<string, Record<string, number>> = {
+      happy: { ParamMouthForm: 0.8, ParamCheek: 0.35, ParamEyeLOpen: 0.8, ParamEyeROpen: 0.8, ParamBrowLY: 0.22, ParamBrowRY: 0.22 },
+      sad: { ParamMouthForm: -0.65, ParamEyeLOpen: 0.7, ParamEyeROpen: 0.7, ParamBrowLY: 0.35, ParamBrowRY: 0.35, ParamBrowLForm: -0.5, ParamBrowRForm: -0.5 },
+      surprised: { ParamEyeLOpen: 1.2, ParamEyeROpen: 1.2, ParamBrowLY: 0.8, ParamBrowRY: 0.8, ParamMouthForm: -0.1 },
+      awkward: { ParamCheek: 0.8, ParamMouthForm: 0.25, ParamEyeLOpen: 0.83, ParamEyeROpen: 0.83, ParamEyeBallX: 0.25 },
+    }
+    let emotionWeight = 0
+    let lastEmotion = 'neutral'
+    motionManagerUpdate.register((ctx) => {
+      if (props.paused || !live2dExpressionEnabled.value || manualMotionControl.value.active) {
+        emotionWeight = 0
+        lastEmotion = 'neutral'
+        return
+      }
+      const desired = props.companionEmotion?.name ?? 'neutral'
+      const target = expressionTargets[desired] ? Math.max(0, Math.min(1, props.companionEmotion?.intensity ?? 0)) : 0
+      if (target > 0) lastEmotion = desired
+      const dt = Math.max(0.001, Math.min(0.1, ctx.timeDelta || 0.016))
+      emotionWeight += (target - emotionWeight) * (1 - Math.exp(-7 * dt))
+      if (emotionWeight < 0.015) { emotionWeight = 0; return }
+      for (const [id, value] of Object.entries(expressionTargets[lastEmotion] ?? {})) {
+        const base = Number(ctx.model.getParameterValueById(id))
+        if (!Number.isFinite(base)) continue
+        companionOriginalParameters.set(id, base)
+        ctx.model.setParameterValueById(id, base + (value - base) * emotionWeight)
+      }
+    }, 'final')
     motionManagerUpdate.register(useMotionUpdatePluginAutoEyeBlink(live2dExpressionEnabled), 'final')
     // After the blink plugin, so that it only narrows the value a blink returns
     // to. The signal is the light behind the character, not the screen level:
@@ -458,6 +496,28 @@ async function performModelLoad() {
       ),
       'final',
     )
+    // A subtle head tilt during listening/thinking. Existing blink, expression,
+    // manual poses and lip-sync remain independent.
+    let attentionTilt = 0
+    motionManagerUpdate.register((ctx) => {
+      if (manualMotionControl.value.active || !ctx.isIdleMotion || props.paused) {
+        attentionTilt = 0
+        return
+      }
+      const target = nowSpeaking.value ? 0 : props.companionAttention === 'listening' ? 5 : props.companionAttention === 'thinking' ? -6 : 0
+      const previous = attentionTilt
+      const dt = Math.max(0.001, Math.min(0.1, ctx.timeDelta || 0.016))
+      attentionTilt += (target - attentionTilt) * (1 - Math.exp(-5 * dt))
+      if (Math.abs(attentionTilt) < 0.02) attentionTilt = 0
+      if (attentionTilt || previous) {
+        const base = Number(ctx.modelParameters.value.angleZ) || 0
+        ctx.model.setParameterValueById('ParamAngleZ', Math.max(-30, Math.min(30, base + attentionTilt)))
+        // Keep the gaze modest and never compete with active cursor tracking.
+        if (!ctx.live2dEyeTrackingEnabled.value || !ctx.live2dEyeFocusSourceActive.value) {
+          ctx.model.setParameterValueById('ParamEyeBallY', Math.max(-0.25, Math.min(0.25, attentionTilt / 35)))
+        }
+      }
+    }, 'final')
     motionManagerUpdate.register(useMotionUpdatePluginManualControl(manualMotionControl, manualMotionSpring), 'final')
     motionManagerUpdate.register(useMotionUpdatePluginLipSync(mouthOpenSize, nowSpeaking), 'final')
     motionManagerUpdate.register(useMotionUpdatePluginBreathControl(manualBreathControl), 'final')

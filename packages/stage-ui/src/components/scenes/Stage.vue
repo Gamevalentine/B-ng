@@ -47,6 +47,7 @@ import { useAudioContext, useSpeakingStore } from '../../stores/audio'
 import { useBackgroundStore } from '../../stores/background'
 import { useChatStore } from '../../stores/chat'
 import { useAiriCardStore } from '../../stores/modules'
+import { useHearingSpeechInputPipeline } from '../../stores/modules/hearing'
 import { useSpeechStore } from '../../stores/modules/speech'
 import { useSettingsPresenceBubble } from '../../stores/presence-bubble'
 import { useProviderConfigStore } from '../../stores/providers/config'
@@ -251,6 +252,8 @@ function resetAssistantSpeechSurface(source: string) {
 }
 
 const { sending: chatSending } = storeToRefs(useChatStore())
+const { isListeningToUtterance, isTranscribing } = storeToRefs(useHearingSpeechInputPipeline())
+const companionAttention = computed(() => isListeningToUtterance.value ? 'listening' : (chatSending.value || isTranscribing.value) ? 'thinking' : 'idle')
 const { presenceOverride } = storeToRefs(useSettingsPresenceBubble())
 
 // `sending` is raised before the request leaves and cleared once the send
@@ -284,12 +287,14 @@ async function prewarmMaiChi() {
     console.warn('[BONG] Mai Chi warmup deferred to first speech')
   }
 }
-onMounted(() => {
-  void prewarmMaiChi()
-})
-watch(activeSpeechProvider, () => {
-  void prewarmMaiChi()
-})
+let maiChiWarmupTimer: ReturnType<typeof setTimeout> | undefined
+function scheduleMaiChiWarmup() {
+  if (maiChiWarmupTimer) clearTimeout(maiChiWarmupTimer)
+  if (componentState.value !== 'mounted') return
+  // Let the visible companion finish rendering before starting the CPU-heavy voice worker.
+  maiChiWarmupTimer = setTimeout(() => { void prewarmMaiChi() }, 1000)
+}
+watch([activeSpeechProvider, componentState], scheduleMaiChiWarmup, { immediate: true })
 
 const activeCardId = computed(() => activeCard.value?.name ?? 'default')
 const speechRuntimeStore = useSpeechRuntimeStore()
@@ -298,6 +303,17 @@ const { activeBackgroundUrl } = storeToRefs(backgroundStore)
 
 const { currentMotion } = storeToRefs(useLive2dParams())
 
+const companionEmotion = ref<{ name: string, intensity: number }>({ name: 'neutral', intensity: 0 })
+let companionEmotionTimer: ReturnType<typeof setTimeout> | undefined
+function showCompanionEmotion(name: string, intensity = 1) {
+  if (companionEmotionTimer) clearTimeout(companionEmotionTimer)
+  const supported = ['happy', 'sad', 'surprised', 'awkward']
+  const strength = Number.isFinite(intensity) ? Math.max(0, Math.min(1, intensity)) : 1
+  companionEmotion.value = { name: supported.includes(name) ? name : 'neutral', intensity: supported.includes(name) ? strength : 0 }
+  companionEmotionTimer = setTimeout(() => {
+    companionEmotion.value = { name: 'neutral', intensity: 0 }
+  }, 4200)
+}
 const emotionsQueue = createQueue<EmotionPayload>({
   handlers: [
     async (ctx) => {
@@ -310,7 +326,9 @@ const emotionsQueue = createQueue<EmotionPayload>({
         await vrmViewerRef.value!.setExpression(value, ctx.data.intensity)
       }
       else if (stageModelRenderer.value === 'live2d') {
-        currentMotion.value = { group: EMOTION_EmotionMotionName_value[ctx.data.name] }
+          showCompanionEmotion(ctx.data.name, ctx.data.intensity)
+          if (!['happy', 'sad', 'surprised', 'awkward'].includes(ctx.data.name))
+          currentMotion.value = { group: EMOTION_EmotionMotionName_value[ctx.data.name] }
       }
       else if (stageModelRenderer.value === 'spine') {
         spineSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
@@ -1053,6 +1071,8 @@ async function captureCharacterFrame() {
 }
 
 onUnmounted(() => {
+  if (companionEmotionTimer) clearTimeout(companionEmotionTimer)
+  if (maiChiWarmupTimer) clearTimeout(maiChiWarmupTimer)
   disposePlaybackStateHandler()
   resetLive2dLipSync()
   chatHookCleanups.forEach(dispose => dispose?.())
@@ -1076,6 +1096,7 @@ defineExpose({
   captureFrame: captureCharacterFrame,
   readRenderTargetRegionAtClientPoint,
   setExpression: async (expression: string, intensity = 1) => {
+      if (stageModelRenderer.value === 'live2d') showCompanionEmotion(expression, intensity)
     if (stageModelRenderer.value === 'vrm') {
       await vrmViewerRef.value?.setExpression(expression, intensity)
     }
@@ -1099,6 +1120,8 @@ defineExpose({
         :cursor-position="cursorPosition"
         :mouth-open-size="mouthOpenSize"
         :now-speaking="nowSpeaking"
+        :companion-attention="companionAttention"
+        :companion-emotion="companionEmotion"
         :paused="paused"
         :theme-colors-hue="themeColorsHue"
         :theme-colors-hue-dynamic="themeColorsHueDynamic"

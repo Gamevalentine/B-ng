@@ -15,7 +15,7 @@ const providers = useProviderStore()
 const configs = useProviderConfigStore()
 const audioSetupBusy = ref(false)
 const audioSetupResult = ref('')
-async function setupVietnameseAudio() {
+async function setupVietnameseAudio(engine: 'b2' | 'vi30' = 'b2') {
   if (audioSetupBusy.value) return
   audioSetupBusy.value = true
   audioSetupResult.value = ''
@@ -25,6 +25,16 @@ async function setupVietnameseAudio() {
     const saved = await card.updateActiveCardSpeech({ provider: 'bong-zerotts-local', model: 'zerotts-maichi', voice_id: 'vi-VN-maichi' })
     if (!saved)
       await speech.selectProviderModel('bong-zerotts-local', 'zerotts-maichi', 'vi-VN-maichi')
+    if (engine === 'vi30') {
+      const availability = await fetch('airi-bong-tts://local/v1/asr/status')
+      if (!availability.ok) throw new Error('Zipformer 30M chưa sẵn sàng trên máy này.')
+      await providers.initializeProvider('bong-zipformer-vi-local')
+      await providers.forceProviderConfigured('bong-zipformer-vi-local')
+      hearing.activeTranscriptionProvider = 'bong-zipformer-vi-local'
+      hearing.activeTranscriptionModel = 'zipformer-vi-30m-int8'
+      audioSetupResult.value = 'Đã chọn Zipformer 30M tiếng Việt (thử nghiệm). Micro không tự bật.'
+      return
+    }
     await providers.initializeProvider('sherpaw-transcription')
     await configs.patchProviderConfig('sherpaw-transcription', { model: 'zipformer-multilingual', modelLanguageFilter: 'vi' })
     await providers.forceProviderConfigured('sherpaw-transcription')
@@ -47,6 +57,8 @@ const hearingStatusLabel = computed(() => {
   switch (activeTranscriptionProvider.value) {
     case 'official-provider-transcription':
       return 'Nhà cung cấp mặc định (chưa kiểm thử tiếng Việt)'
+    case 'bong-zipformer-vi-local':
+      return 'Zipformer Việt 30M INT8 (thử nghiệm, offline)'
     case 'sherpaw-transcription':
       return 'Sherpaw cục bộ (cần kiểm tra mô hình đã tải)'
     case 'browser-web-speech-api':
@@ -131,7 +143,8 @@ async function checkMicrophonePermission() {
       </p>
     </div>
     <div class="mt-4 flex flex-wrap gap-2">
-      <button type="button" :disabled="audioSetupBusy" class="rounded-lg bg-primary-600 px-3 py-2 text-sm text-white font-medium disabled:opacity-50" @click="setupVietnameseAudio">{{ audioSetupBusy ? 'Đang thiết lập...' : 'Dùng Mai Chi + nhận diện tiếng Việt offline' }}</button>
+      <button type="button" :disabled="audioSetupBusy" class="rounded-lg border border-blue-300 px-3 py-2 text-sm font-medium" @click="setupVietnameseAudio('vi30')">Zipformer Việt 30M (thử nghiệm)</button>
+      <button type="button" :disabled="audioSetupBusy" class="rounded-lg bg-primary-600 px-3 py-2 text-sm text-white font-medium disabled:opacity-50" @click="setupVietnameseAudio('b2')">{{ audioSetupBusy ? 'Đang thiết lập...' : 'Dùng Mai Chi + nhận diện tiếng Việt offline' }}</button>
       <RouterLink
         to="/settings/modules/hearing"
         class="rounded-lg bg-blue-600 px-3 py-2 text-sm text-white font-medium transition-colors hover:bg-blue-700"

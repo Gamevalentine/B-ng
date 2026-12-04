@@ -22,8 +22,8 @@ useChatDraftHandover(interactiveArea)
 <template>
   <ChatPageShell>
     <WindowTitleBar
-      :title="activeCard?.name || 'AIRI'"
-      icon="i-solar:chat-line-bold"
+      :title="activeCard?.name === 'AIRI' ? 'BÔNG' : activeCard?.name || 'BÔNG'"
+      icon="i-solar:chat-round-heart-bold-duotone"
       @title-click="sessionsDrawerOpen = true"
     >
       <template #actions>

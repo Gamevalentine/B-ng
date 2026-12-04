@@ -28,6 +28,8 @@ const props = withDefaults(defineProps<{
   paused?: boolean
   mouthOpenSize?: number
   nowSpeaking?: boolean
+  companionAttention?: 'idle' | 'listening' | 'thinking'
+  companionEmotion?: { name: string, intensity: number }
   themeColorsHue?: number
   themeColorsHueDynamic?: boolean
   /** Drives the bubble above the character. */
@@ -160,6 +162,8 @@ defineExpose({
         :app="app"
         :mouth-open-size="mouthOpenSize"
         :now-speaking="nowSpeaking"
+        :companion-attention="universalMotionEnabled ? companionAttention : 'idle'"
+        :companion-emotion="companionEmotion"
         :width="width"
         :height="height"
         :paused="paused"

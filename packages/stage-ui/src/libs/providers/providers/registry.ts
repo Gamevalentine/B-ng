@@ -20,6 +20,7 @@ import type {
   providerOfficialSpeechStreaming,
   providerOfficialTranscription,
 } from './official'
+import type { providerBongViAsr } from './bong-vi-asr'
 import type { providerSherpawTranscription } from './sherpaw'
 
 import { orderBy } from 'es-toolkit'
@@ -27,7 +28,8 @@ import { orderBy } from 'es-toolkit'
 const providerRegistry = new Map<string, ProviderDefinition>()
 
 type StageOnlyProviderId
-  = | typeof providerSherpawTranscription.id
+  = | typeof providerBongViAsr.id
+    | typeof providerSherpawTranscription.id
     | typeof providerAliyunNlsTranscription.id
     | typeof providerAppleSpeechTranscription.id
     | typeof providerAppleVision.id

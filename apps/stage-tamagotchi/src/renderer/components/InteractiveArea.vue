@@ -202,7 +202,7 @@ watch(sendMode, () => {
 })
 
 const historyMessages = computed(() => messages.value as unknown as ChatHistoryItem[])
-const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
+const assistantLabel = computed(() => activeCard.value?.name?.trim() === 'AIRI' ? 'BÔNG' : activeCard.value?.name?.trim() || 'BÔNG')
 const isActiveSessionSending = computed(() => sending.value && activeSendSessionId.value === activeSessionId.value)
 const visibleStreamingMessage = computed(() => activeSendSessionId.value === activeSessionId.value
   ? activeStreamingMessage.value
@@ -351,16 +351,16 @@ defineExpose({
       >
         <div
           :class="[
-            'flex flex-col items-center gap-3 text-center',
+            'bong-welcome flex flex-col items-center gap-3 text-center',
             props.floating ? 'rounded-2xl bg-white px-6 py-6 shadow-md dark:bg-neutral-900' : '',
           ]"
         >
           <div :class="['chat-empty-state-icon size-14 flex items-center justify-center rounded-2xl bg-primary-100/60 text-primary-500 dark:bg-primary-900/30']">
-            <span :class="['i-solar:chat-line-bold-duotone size-7']" />
+            <img :src="'./bong-logo.webp'" alt="BÔNG" class="size-14 rounded-2xl object-cover" />
           </div>
-          <span :class="['font-cute text-xl text-neutral-700 dark:text-neutral-200']">{{ assistantLabel || 'AIRI' }}</span>
+          <span :class="['font-cute text-xl text-neutral-700 dark:text-neutral-200']">{{ assistantLabel || 'BÔNG' }}</span>
           <p :class="['chat-empty-state-description text-sm text-neutral-500 dark:text-neutral-400']">
-            {{ t('stage.chat.images.empty') }}
+            Anh muốn kể em nghe chuyện gì hôm nay?
           </p>
         </div>
       </div>
@@ -407,9 +407,9 @@ defineExpose({
           // The composer layer clips overflow, which would cut a ring or a
           // shadow; a border stays inside the box.
           props.floating
-            ? 'border border-neutral-200 bg-white p-2 dark:border-neutral-800 dark:bg-neutral-900'
+            ? 'border border-emerald-200 bg-white p-2 dark:border-emerald-900 dark:bg-neutral-900'
             : [
-              'bg-neutral-100/70 p-2 backdrop-blur-xl dark:bg-neutral-900/65',
+              'border border-emerald-100 bg-white/95 p-2 dark:border-emerald-900 dark:bg-neutral-900/95',
               'transition-colors duration-200 ease-out focus-within:bg-neutral-100 dark:focus-within:bg-neutral-900 motion-reduce:transition-none',
             ],
         ]"
@@ -478,7 +478,7 @@ defineExpose({
           <BasicTextarea
             v-model="messageInput"
             :submit-on-enter="false"
-            :placeholder="t('stage.message')"
+            placeholder="Nhắn cho BÔNG…"
             :class="[
               'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
               'max-h-[10lh]',
@@ -592,8 +592,8 @@ defineExpose({
             :title="t('stage.chat.actions.send')"
             :disabled="!!pendingImages || (!messageInput.trim() && !attachments.length) || isComposing"
             :class="[
-              'ml-auto size-9 rounded-full bg-primary-500 text-white',
-              'hover:bg-primary-600 disabled:pointer-events-none disabled:bg-neutral-200 disabled:text-neutral-400 dark:disabled:bg-neutral-700 dark:disabled:text-neutral-500 motion-reduce:transition-none',
+              'ml-auto size-9 rounded-full bg-emerald-600 text-white',
+              'hover:bg-emerald-700 disabled:pointer-events-none disabled:bg-neutral-200 disabled:text-neutral-400 dark:disabled:bg-neutral-700 dark:disabled:text-neutral-500 motion-reduce:transition-none',
             ]"
             @click="handleSend"
           >

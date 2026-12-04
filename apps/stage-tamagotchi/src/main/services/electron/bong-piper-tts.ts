@@ -7,6 +7,7 @@ import process from 'node:process'
 
 import { app, protocol } from 'electron'
 
+import { bongViAsrAvailable, recognizeBongVi, shutdownBongViAsr } from './bong-vi-asr'
 import { parseMaiChiRequest, shutdownMaiChiWorker, synthesizeMaiChi, warmMaiChiWorker } from './bong-zero-tts'
 
 const CORS_HEADERS = {
@@ -99,8 +100,45 @@ async function synthesize(text: string, signal?: AbortSignal): Promise<Uint8Arra
 export function setupBongPiperTtsProtocol(): void {
   let work: Promise<void> = Promise.resolve()
   app.once('before-quit', shutdownMaiChiWorker)
+  app.once('before-quit', shutdownBongViAsr)
   protocol.handle('airi-bong-tts', async (request) => {
     const url = new URL(request.url)
+    if (url.host === 'local' && url.pathname.startsWith('/v1/asr/')) {
+      const origin = request.headers.get('Origin')
+      if (origin && origin !== 'null' && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))
+        return new Response('Forbidden', { status: 403 })
+      if (request.method === 'OPTIONS')
+        return new Response(null, { status: 204, headers: CORS_HEADERS })
+      if (url.pathname === '/v1/asr/status' && request.method === 'GET')
+        return new Response(null, { status: bongViAsrAvailable() ? 204 : 503, headers: CORS_HEADERS })
+      if (url.pathname !== '/v1/asr/recognize' || request.method !== 'POST')
+        return new Response('Not found', { status: 404, headers: CORS_HEADERS })
+      try {
+        const reader = request.body?.getReader()
+        if (!reader) return new Response('Missing PCM', { status: 400, headers: CORS_HEADERS })
+        const chunks: Uint8Array[] = []
+        let bytes = 0
+        try {
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            bytes += value.byteLength
+            if (bytes > 16000 * 2 * 60) {
+              await reader.cancel()
+              return new Response('PCM too large', { status: 413, headers: CORS_HEADERS })
+            }
+            chunks.push(value)
+          }
+        } finally { reader.releaseLock() }
+        const pcm = new Uint8Array(bytes)
+        let offset = 0
+        for (const chunk of chunks) { pcm.set(chunk, offset); offset += chunk.byteLength }
+        const text = await recognizeBongVi(pcm.buffer, request.signal)
+        return Response.json({ text }, { headers: CORS_HEADERS })
+      } catch {
+        return new Response('Vietnamese recognition failed', { status: 503, headers: CORS_HEADERS })
+      }
+    }
     if (url.host === 'local' && url.pathname === '/v1/audio/warmup') {
       if (request.method === 'OPTIONS')
         return new Response(null, { status: 204, headers: CORS_HEADERS })

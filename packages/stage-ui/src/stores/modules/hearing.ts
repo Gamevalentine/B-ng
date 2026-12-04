@@ -24,6 +24,7 @@ import { activeTurnSpan, startSpan } from '../../composables/use-io-tracer'
 import { createVadStreamingSession } from '../../libs/audio/vad-streaming-session'
 import { OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers'
 import { APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID, executeAppleSpeechStream } from '../../libs/providers/providers/apple-speech'
+import { BONG_VI_ASR_ID } from '../../libs/providers/providers/bong-vi-asr'
 import { executeSherpawStream, SHERPAW_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/sherpaw'
 import { streamTranscription } from '../../libs/providers/stream-transcription'
 import { useVAD } from '../ai/models/vad'
@@ -245,6 +246,7 @@ export function resolveTranscriptionFileName(file: File, explicitFileName?: stri
 const STREAM_TRANSCRIPTION_EXECUTORS: Record<string, StreamTranscription> = {
   'aliyun-nls-transcription': streamTranscription,
   [SHERPAW_TRANSCRIPTION_PROVIDER_ID]: executeSherpawStream,
+  [BONG_VI_ASR_ID]: executeSherpawStream,
   [APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID]: executeAppleSpeechStream,
   [OFFICIAL_TRANSCRIPTION_PROVIDER_ID]: streamTranscription,
   // Web Speech API is handled specially in transcribeForMediaStream since it works directly with MediaStream
@@ -462,7 +464,7 @@ export const useHearingStore = defineStore('hearing-store', () => {
         const request = provider.transcription(model, options?.providerOptions)
 
         // Recorder files contain encoded media. Sherpaw accepts only the raw PCM16 stream from the live pipeline.
-        if (providerId === SHERPAW_TRANSCRIPTION_PROVIDER_ID && normalizedInput.file && !normalizedInput.inputAudioStream) {
+        if ((providerId === SHERPAW_TRANSCRIPTION_PROVIDER_ID || providerId === BONG_VI_ASR_ID) && normalizedInput.file && !normalizedInput.inputAudioStream) {
           throw new Error('Sherpaw requires live microphone input. Recorded file input is not supported.')
         }
 
@@ -591,6 +593,7 @@ export const useHearingSpeechInputPipeline = defineStore('modules:hearing:speech
   let latestRecordingRequest = 0
   const finishingSession = shallowRef<object>()
   const isTranscribing = computed(() => pendingRecordings.value > 0 || !!finishingSession.value)
+  const isListeningToUtterance = ref(false)
 
   const hearingStore = useHearingStore()
   const { activeTranscriptionProvider, activeTranscriptionModel } = storeToRefs(hearingStore)
@@ -839,6 +842,7 @@ export const useHearingSpeechInputPipeline = defineStore('modules:hearing:speech
 
   /** Stops the active VAD detector and any realtime transcription session. */
   async function stopStreamingTranscriptionNow(abort?: boolean, disposeProviderId?: string) {
+    isListeningToUtterance.value = false
     finishingSession.value = undefined
     const vadSession = streamingVadSession.value
     const realtimeSession = streamingSession.value
@@ -1014,6 +1018,7 @@ export const useHearingSpeechInputPipeline = defineStore('modules:hearing:speech
       ...(providerId === 'sherpaw-transcription' ? { minSilenceDurationMs: 700, speechPadMs: 520 } : {}),
       onSpeechStart: () => {
         const segment: VadSpeechSegment = { audioChunks: [] }
+        isListeningToUtterance.value = true
         vadSession.activeSegment = segment
         vadSession.lifecycle.onSpeechStart(segment)
       },
@@ -1021,9 +1026,11 @@ export const useHearingSpeechInputPipeline = defineStore('modules:hearing:speech
         enqueueVadAudio(vadSession.activeSegment, buffer)
       },
       onSpeechEnd: () => {
+        isListeningToUtterance.value = false
         vadSession.lifecycle.onSpeechEnd()
       },
       onSpeechCancel: () => {
+        isListeningToUtterance.value = false
         vadSession.lifecycle.onSpeechEnd()
       },
     })
@@ -1393,6 +1400,7 @@ export const useHearingSpeechInputPipeline = defineStore('modules:hearing:speech
     error,
     transcript,
     isTranscribing,
+    isListeningToUtterance,
 
     transcribeForRecording,
     transcribeForMediaStream,

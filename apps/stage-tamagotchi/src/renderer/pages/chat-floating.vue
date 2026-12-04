@@ -216,7 +216,7 @@ function moveByKeyboard(delta: WindowDelta) {
 
           <div
             :class="[
-              'min-w-0 flex items-center gap-1 rounded-full p-1 shadow-md',
+              'min-w-0 flex items-center gap-1 rounded-2xl p-1 shadow-md',
               'bg-white ring-1 ring-neutral-200 dark:bg-neutral-900 dark:ring-neutral-800',
             ]"
           >
@@ -241,8 +241,8 @@ function moveByKeyboard(delta: WindowDelta) {
               ]"
               @click="sessionsDrawerOpen = true"
             >
-              <div class="i-solar:chat-line-bold shrink-0 text-neutral-400 dark:text-neutral-500" />
-              <span class="truncate text-sm font-medium">{{ activeCard?.name || 'AIRI' }}</span>
+              <img :src="'./bong-logo.webp'" alt="" class="size-7 shrink-0 rounded-full object-cover" />
+              <span class="truncate text-sm font-medium">{{ activeCard?.name === 'AIRI' ? 'BÔNG' : activeCard?.name || 'BÔNG' }}</span>
             </button>
             <ChatSpeechMuteButton :class="['shrink-0 rounded-full!']" />
             <ChatWindowStyleMenu :class="['shrink-0 rounded-full!']" />
