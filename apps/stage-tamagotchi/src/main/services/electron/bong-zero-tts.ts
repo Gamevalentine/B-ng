@@ -9,6 +9,7 @@ type Pending = { resolve: (result: JobResult) => void, reject: (error: Error) =>
 
 let processHandle: ChildProcessWithoutNullStreams | undefined
 let bootPromise: Promise<void> | undefined
+let failCurrentWorker: ((error: Error) => void) | undefined
 let sequence = 0
 const jobs = new Map<number, Pending>()
 
@@ -26,11 +27,9 @@ function rejectJobs(error: Error) {
 
 function stopWorker(reason: string) {
   const child = processHandle
-  processHandle = undefined
-  bootPromise = undefined
+  failCurrentWorker?.(new Error(reason))
   if (child)
     child.kill()
-  rejectJobs(new Error(reason))
 }
 
 export function shutdownMaiChiWorker() {
@@ -66,13 +65,13 @@ function ensureMaiChiWorker(): Promise<void> {
     processHandle = child
     let isReady = false
     const timer = setTimeout(() => {
-      if (!isReady) {
-        rejectReady(new Error('ZeroTTS quá thời gian nạp mô hình (90 giây).'))
-        stopWorker('Mai Chi khởi tạo quá lâu.')
-      }
+      if (!isReady && processHandle === child)
+        stopWorker('ZeroTTS quá thời gian nạp mô hình (90 giây).')
     }, 90_000)
     child.stderr.on('data', () => {}) // Drain logs but never record private spoken text.
     createInterface({ input: child.stdout }).on('line', (line) => {
+      if (processHandle !== child)
+        return
       let data: { type?: string, id?: number, ok?: boolean, elapsedMs?: number, audioBase64?: string, error?: string }
       try { data = JSON.parse(line) }
       catch { return }
@@ -94,15 +93,22 @@ function ensureMaiChiWorker(): Promise<void> {
       }
     })
     const failed = (error: Error) => {
+      // An old child can exit after its replacement has already started.
+      if (processHandle !== child)
+        return
       clearTimeout(timer)
+      processHandle = undefined
+      bootPromise = undefined
+      failCurrentWorker = undefined
       if (!isReady)
         rejectReady(error)
-      if (processHandle === child) {
-        processHandle = undefined
-        bootPromise = undefined
-      }
       rejectJobs(error)
     }
+    failCurrentWorker = failed
+    child.stdin.on('error', (error) => {
+      if (processHandle === child)
+        stopWorker(error.message)
+    })
     child.once('error', failed)
     child.once('exit', code => failed(new Error(`ZeroTTS worker exited: ${code}`)))
   })
@@ -142,11 +148,13 @@ export async function synthesizeMaiChi(text: string, signal?: AbortSignal): Prom
         else resolveResult(result!)
       }
       const abort = () => {
-        stopWorker('Mai Chi đã dừng theo yêu cầu.')
+        if (processHandle === child)
+          stopWorker('Mai Chi đã dừng theo yêu cầu.')
         finish(new Error('Đã hủy lượt đọc.'))
       }
       const timer = setTimeout(() => {
-        stopWorker('ZeroTTS xử lý một câu quá 45 giây.')
+        if (processHandle === child)
+          stopWorker('ZeroTTS xử lý một câu quá 45 giây.')
         finish(new Error('ZeroTTS xử lý quá lâu.'))
       }, 45_000)
       signal?.addEventListener('abort', abort, { once: true })
@@ -154,6 +162,10 @@ export async function synthesizeMaiChi(text: string, signal?: AbortSignal): Prom
         resolve: result => finish(undefined, result),
         reject: error => finish(error),
       })
+      if (signal?.aborted) {
+        abort()
+        return
+      }
       child.stdin.write(JSON.stringify({ id, text }) + '\n', 'utf8', err => {
         if (err)
           finish(err)
@@ -161,7 +173,7 @@ export async function synthesizeMaiChi(text: string, signal?: AbortSignal): Prom
   })
   console.info('[BÔNG Mai Chi] Generated WAV directly from worker', { durationMs: response.elapsedMs })
   const wav = Buffer.from(response.audioBase64 ?? '', 'base64')
-  if (wav.byteLength < 44 || wav.toString('ascii', 0, 4) !== 'RIFF')
+  if (wav.byteLength < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE')
     throw new Error('ZeroTTS trả WAV không hợp lệ.')
   return new Uint8Array(wav)
 }
