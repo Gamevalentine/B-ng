@@ -306,6 +306,8 @@ const { currentMotion } = storeToRefs(useLive2dParams())
 
 const companionEmotion = ref<{ name: string, intensity: number }>({ name: 'neutral', intensity: 0 })
 let companionEmotionTimer: ReturnType<typeof setTimeout> | undefined
+let currentReplyText = ''
+let explicitReplyEmotion = false
 function showCompanionEmotion(name: string, intensity = 1) {
   if (companionEmotionTimer) clearTimeout(companionEmotionTimer)
   const supported = ['happy', 'sad', 'surprised', 'awkward']
@@ -327,6 +329,7 @@ const emotionsQueue = createQueue<EmotionPayload>({
         await vrmViewerRef.value!.setExpression(value, ctx.data.intensity)
       }
       else if (stageModelRenderer.value === 'live2d') {
+          explicitReplyEmotion = true
           showCompanionEmotion(ctx.data.name, ctx.data.intensity)
           if (!['happy', 'sad', 'surprised', 'awkward'].includes(ctx.data.name))
           currentMotion.value = { group: EMOTION_EmotionMotionName_value[ctx.data.name] }
@@ -924,6 +927,9 @@ watch(speechMuted, (muted) => {
 chatHookCleanups.push(onBeforeMessageComposed(async (_message, context) => {
   playbackManager.stopAll('new-message')
   resetAssistantSpeechSurface('new-message')
+  currentReplyText = ''
+  explicitReplyEmotion = false
+  showCompanionEmotion('neutral', 0)
 
   currentSession?.cancel('new-message')
   currentSession = null
@@ -941,6 +947,7 @@ chatHookCleanups.push(onBeforeSend(async () => {
 }))
 
 chatHookCleanups.push(onTokenLiteral(async (literal) => {
+  if (currentReplyText.length < 2000) currentReplyText += literal.slice(0, 2000 - currentReplyText.length)
   currentSession?.appendText(literal)
 }))
 
@@ -960,6 +967,10 @@ chatHookCleanups.push(onStreamEnd(async () => {
 }))
 
 chatHookCleanups.push(onAssistantResponseEnd(async (_message) => {
+  if (stageModelRenderer.value === 'live2d' && !explicitReplyEmotion && companionEmotion.value.name === 'neutral') {
+    const emotion = inferBongSpokenEmotion(currentReplyText)
+    if (emotion !== 'neutral') showCompanionEmotion(emotion, 0.75)
+  }
   currentSession?.end()
   // Streaming sessions null-out via the onDone hook; segmenter sessions
   // stay around until the next `onBeforeMessageComposed` cancels them

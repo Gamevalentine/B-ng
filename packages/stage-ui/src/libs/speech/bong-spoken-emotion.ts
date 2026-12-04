@@ -5,7 +5,7 @@ export function inferBongSpokenEmotion(text: string): 'happy' | 'sad' | 'surpris
   const value = text.normalize('NFC').trim().toLocaleLowerCase('vi')
   if (!value || /(?:không|chưa|đừng)\s+(?:thể\s+)?(?:chúc mừng|vui|tự hào)/u.test(value))
     return 'neutral'
-  if (/(?:chúc mừng anh|em (?:rất )?tự hào về anh|em (?:rất )?mừng cho anh)/u.test(value))
+  if (/(?:chúc mừng anh|em (?:rất )?tự hào về anh|em (?:rất )?mừng cho anh|tuyệt quá anh ơi|anh giỏi quá|giỏi quá đi)/u.test(value))
     return 'happy'
   if (/(?:em rất tiếc|em thật sự rất tiếc|em chia buồn cùng anh|em rất buồn khi nghe)/u.test(value))
     return 'sad'

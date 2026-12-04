@@ -97,4 +97,12 @@ describe('personal memory store', () => {
     expect(store.contextFor('hóa sinh')).toBe('')
   })
 
+  it('retrieves a related concept even when the query uses different words', () => {
+    const store = usePersonalMemoryStore()
+    store.rememberExplicit('Dành dụm tiền mua sách', 'work')
+    store.rememberExplicit('Địa điểm du lịch biển', 'work')
+    expect(store.contextFor('Tích góp')).toContain('Dành dụm tiền mua sách')
+    expect(store.contextFor('Tích góp')).not.toContain('Địa điểm du lịch biển')
+  })
+
 })

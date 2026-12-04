@@ -9,6 +9,7 @@ describe('BÔNG spoken emotion fallback', () => {
     ['Em hơi ngượng khi nói vậy.', 'awkward'],
     ['Em sẽ kiểm tra mã nguồn cho anh.', 'neutral'],
     ['Em không chúc mừng anh lúc này.', 'neutral'],
+    ['Ôi tuyệt quá anh ơi! Em biết thế nào anh cũng đỗ mà, giỏi quá đi!', 'happy'],
     ['', 'neutral'],
   ])('classifies %s conservatively', (text, expected) => {
     expect(inferBongSpokenEmotion(text)).toBe(expected)

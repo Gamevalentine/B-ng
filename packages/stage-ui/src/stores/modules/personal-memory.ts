@@ -3,6 +3,7 @@ import type {} from 'pinia-plugin-synced'
 import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
+import { memoryConcepts } from './personal-memory-concepts'
 
 export type PersonalMemoryKind = 'profile' | 'preference' | 'habit' | 'work' | 'goal' | 'relationship' | 'explicit'
 
@@ -84,7 +85,13 @@ function buildContext(entries: PersonalMemoryEntry[], query = '') {
   }
 
   const queryTokens = memoryTokens(query)
-  const relevance = (entry: PersonalMemoryEntry) => [...memoryTokens(entry.value + ' ' + entry.key)].filter(t=>queryTokens.has(t)).length
+  const queryConcepts = memoryConcepts(query)
+  const relevance = (entry: PersonalMemoryEntry) => {
+    const text = entry.value + ' ' + entry.key
+    const exact = [...memoryTokens(text)].filter(t => queryTokens.has(t)).length
+    const concepts = [...memoryConcepts(entry.value)].filter(id => queryConcepts.has(id)).length
+    return exact + concepts * 2
+  }
   const selected = [...entries].filter(is => !queryTokens.size || relevance(is) > 0 || is.important || is.kind === 'profile' || is.kind === 'preference')
     .sort((a, b) => {
       const relevanceDelta = relevance(b) - relevance(a)
