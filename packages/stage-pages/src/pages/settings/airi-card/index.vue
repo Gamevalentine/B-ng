@@ -19,13 +19,19 @@ const memoryStore = usePersonalMemoryStore()
 const { activeCard, activeCardId } = storeToRefs(cardStore)
 const { enabled: memoryEnabled } = storeToRefs(memoryStore)
 
-const chatStyle = useLocalStorage<ChatStyle>('bong-chat-style', 'gentle-playful')
-const addressStyle = useLocalStorage<AddressStyle>('bong-address-style', 'em-anh')
-const proactivity = useLocalStorage<ProactivityLevel>('airi-proactivity-level', 'moderate')
+const storedChatStyle = useLocalStorage<ChatStyle>('bong-chat-style', 'gentle-playful')
+const storedAddressStyle = useLocalStorage<AddressStyle>('bong-address-style', 'em-anh')
+const storedProactivity = useLocalStorage<ProactivityLevel>('airi-proactivity-level', 'moderate')
 const proactiveEnabled = useLocalStorage('airi-proactive-enabled', true)
 
+// Keep unsaved edits out of persistent storage until "Lưu thay đổi".
+const chatStyle = ref<ChatStyle>(storedChatStyle.value)
+const addressStyle = ref<AddressStyle>(storedAddressStyle.value)
+const proactivity = ref<ProactivityLevel>(storedProactivity.value)
+const draftMemoryEnabled = ref(memoryEnabled.value)
 const characterName = ref('BÔNG')
 const previewFailed = ref(false)
+const previewOpen = ref(false)
 const saving = ref(false)
 
 const chatStyleOptions: Array<{ value: ChatStyle, label: string, personality: string }> = [
@@ -73,9 +79,7 @@ watch(activeCard, (card) => {
   characterName.value = card?.name?.trim() || 'BÔNG'
 }, { immediate: true })
 
-watch(proactivity, (value) => {
-  proactiveEnabled.value = value !== 'passive'
-}, { immediate: true })
+// UI choices remain drafts until saved, rather than silently mutating the runtime.
 
 function pronounInstruction() {
   if (addressStyle.value === 'toi-ban')
@@ -97,8 +101,10 @@ function applyPronouns(systemPrompt: string) {
 
 async function saveChanges() {
   const current = cardStore.getCard(activeCardId.value)
-  if (!current)
+  if (!current) {
+    toast.error('Chưa có thẻ BÔNG để lưu')
     return
+  }
 
   saving.value = true
   try {
@@ -109,8 +115,22 @@ async function saveChanges() {
       personality: selectedPersonality.value,
       systemPrompt: applyPronouns(current.systemPrompt || ''),
     } as AiriCard)
+    // Only persist companion settings after the card save succeeded.
+    storedChatStyle.value = chatStyle.value
+    storedAddressStyle.value = addressStyle.value
+    const levelChanged = storedProactivity.value !== proactivity.value
+    storedProactivity.value = proactivity.value
+    // Passive blocks unsolicited chat, not previously approved tasks or reminders.
+    // Respect an explicit manual disable if the level was not changed.
+    if (levelChanged)
+      proactiveEnabled.value = true
+    memoryEnabled.value = draftMemoryEnabled.value
     characterName.value = nextName
-    toast('Đã lưu thay đổi cho BÔNG')
+    toast.success('Đã lưu thay đổi cho BÔNG')
+  }
+  catch (error) {
+    console.error('[BÔNG Card] Failed to save changes:', error)
+    toast.error('Không lưu được thay đổi. Vui lòng thử lại.')
   }
   finally {
     saving.value = false
@@ -118,12 +138,27 @@ async function saveChanges() {
 }
 
 function resetDraft() {
+  // "Hủy" discards unsaved changes and never clears/resets user preferences.
   characterName.value = activeCard.value?.name?.trim() || 'BÔNG'
-  chatStyle.value = 'gentle-playful'
-  addressStyle.value = 'em-anh'
-  proactivity.value = 'moderate'
-  memoryEnabled.value = true
+  chatStyle.value = storedChatStyle.value
+  addressStyle.value = storedAddressStyle.value
+  proactivity.value = storedProactivity.value
+  draftMemoryEnabled.value = memoryEnabled.value
 }
+
+const previewGreeting = computed(() => {
+  if (addressStyle.value === 'toi-ban')
+    return 'Xin chào! Tôi luôn sẵn sàng hỗ trợ bạn khi cần.'
+  if (addressStyle.value === 'minh-ban')
+    return 'Chào bạn! Mình ở đây nếu bạn cần giúp nhé.'
+  if (chatStyle.value === 'professional')
+    return 'Chào anh, em đã sẵn sàng hỗ trợ công việc hôm nay.'
+  if (chatStyle.value === 'gentle-calm')
+    return 'Anh cứ tập trung nhé, em luôn ở đây khi anh cần.'
+  if (chatStyle.value === 'cheerful')
+    return 'Anh ơi! Hôm nay có chuyện gì vui kể em nghe với ♡'
+  return 'Anh ơi, BÔNG ở đây rồi nè ♡ Hôm nay anh thế nào?'
+})
 
 function openCardManager() {
   void router.push('/settings/airi-card/manage')
@@ -227,10 +262,10 @@ function openCardManager() {
             <button
               type="button"
               class="bong-switch"
-              :class="{ active: memoryEnabled }"
-              :aria-pressed="memoryEnabled"
+              :class="{ active: draftMemoryEnabled }"
+              :aria-pressed="draftMemoryEnabled"
               aria-label="Bật hoặc tắt ghi nhớ hội thoại"
-              @click="memoryEnabled = !memoryEnabled"
+              @click="draftMemoryEnabled = !draftMemoryEnabled"
             >
               <span />
             </button>
@@ -256,7 +291,7 @@ function openCardManager() {
               <small>Ảnh xem trước nhân vật</small>
             </div>
           </div>
-          <button class="bong-preview-button" type="button" @click="openCardManager">
+          <button class="bong-preview-button" type="button" @click="previewOpen = true">
             <span i-solar:eye-line-duotone />
             Xem trước tính cách
             <span i-solar:alt-arrow-right-line-duotone />
@@ -273,6 +308,28 @@ function openCardManager() {
           {{ saving ? 'Đang lưu...' : 'Lưu thay đổi' }}
         </button>
       </footer>
+      <div v-if="previewOpen" class="bong-personality-backdrop" @click.self="previewOpen = false">
+        <section class="bong-personality-dialog" role="dialog" aria-modal="true" aria-label="Xem trước tính cách BÔNG">
+          <button class="bong-personality-close" type="button" aria-label="Đóng" @click="previewOpen = false">
+            ×
+          </button>
+          <div class="bong-personality-heading">
+            ♡ BÔNG sẽ trò chuyện với anh như thế này
+          </div>
+          <p class="bong-personality-example">
+            {{ previewGreeting }}
+          </p>
+          <div class="bong-personality-caption">
+            Phong cách: {{ chatStyleOptions.find(item => item.value === chatStyle)?.label }} · {{ addressOptions.find(item => item.value === addressStyle)?.label }}
+          </div>
+          <p class="bong-personality-disclaimer">
+            Đây là câu ví dụ theo tùy chọn hiện tại, không phải phản hồi trực tiếp từ mô hình AI.
+          </p>
+          <button class="bong-button bong-button--primary" type="button" @click="previewOpen = false">
+            Đóng xem trước
+          </button>
+        </section>
+      </div>
     </div>
   </section>
 </template>
@@ -451,11 +508,12 @@ function openCardManager() {
   min-width: 0;
   border: 0;
   border-radius: 11px;
-  padding: 9px 7px;
+  padding: 9px 3px;
   background: transparent;
   color: #63708d;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 11px;
+  white-space: nowrap;
   transition: 160ms ease;
 }
 
@@ -695,6 +753,61 @@ function openCardManager() {
     width: 100%;
   }
 }
+.bong-personality-backdrop {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(27 46 86 / 38%);
+  backdrop-filter: blur(8px);
+}
+.bong-personality-dialog {
+  position: relative;
+  width: min(440px, 100%);
+  border: 1px solid #dde8fa;
+  border-radius: 26px;
+  padding: 28px;
+  background: linear-gradient(150deg, #fff, #fff8fc 65%, #f3f8ff);
+  box-shadow: 0 22px 65px rgb(34 59 112 / 23%);
+}
+.bong-personality-close {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  border: 0;
+  background: transparent;
+  color: #637294;
+  font-size: 28px;
+  cursor: pointer;
+}
+.bong-personality-heading { color: #df6da9; font-size: 16px; font-weight: 750; }
+.bong-personality-example { margin: 20px 0; border-radius: 18px; padding: 18px; background: #ecf4ff; color: #233b73; font-size: 18px; line-height: 1.6; }
+.bong-personality-caption { color: #4e72b6; font-size: 13px; }
+.bong-personality-disclaimer { margin: 14px 0 24px; color: #7b8ba9; font-size: 12px; line-height: 1.5; }
+
+/* Demo-aligned two-column BÔNG Card, preserving existing controls. */
+.bong-card-panel { border-radius:27px; background:#ffffffef; box-shadow:0 18px 48px #6785c61a; }
+.bong-card-header { min-height:116px; padding:20px 27px; background:radial-gradient(circle at 91% 14%,#f8eaff 0,transparent 17%),linear-gradient(120deg,#f8fbff,#f4f7ff 75%,#fff5fa); }
+.bong-card-header__icon { width:57px; height:57px; border-radius:16px; }
+.bong-card-header h2 { font-size:27px; }
+.bong-card-header p { font-size:15px; }
+.bong-card-badge { display:none; }
+.bong-text-button { align-self:flex-start; padding:6px 8px; }
+.bong-card-content { gap:23px; grid-template-columns:minmax(0,1fr) minmax(255px,330px); padding:23px 25px 16px; }
+.bong-field { grid-template-columns:44px minmax(0,1fr); gap:12px; margin-bottom:18px; }
+.bong-field__body label { font-size:15px; }
+.bong-field__body p { line-height:1.4; }
+.bong-control { height:45px; margin-top:8px; }
+.bong-preview-card { border-radius:22px; background:#f8fbff; }
+.bong-preview-image { border-radius:17px; background:#fff8fc; }
+.bong-preview-image img { object-position:50% 50%; }
+.bong-preview-button { min-height:44px; border-radius:18px; background:linear-gradient(160deg,#fff,#e9f4ff); color:#145ce1; font-weight:760; }
+.bong-card-footer { padding-top:12px; border-top:1px solid #e5edf8; }
+.bong-button--primary { background:linear-gradient(120deg,#4b9afa,#316cf2); }
+@media (max-width:1060px) { .bong-card-content { grid-template-columns:minmax(0,1fr) minmax(220px,300px); gap:16px; padding-inline:20px; } }
+@media (max-width:740px) { .bong-card-content { grid-template-columns:minmax(0,1fr); } .bong-preview-card { max-width:380px; width:100%; justify-self:center; } .bong-card-header { gap:10px; padding-inline:18px; } .bong-text-button { font-size:11px; } }
 </style>
 
 <route lang="yaml">

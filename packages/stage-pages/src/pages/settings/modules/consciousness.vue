@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Alert, ErrorContainer, RadioCardManySelect, RadioCardSimple } from '@proj-airi/stage-ui/components'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
+import { BONG_GEMINI_FLASH_LITE_SAFETY_LIMITS, bongGeminiQuotaGuard } from '@proj-airi/stage-ui/stores/ai/chat-llm/bong-gemini-budget'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useConsciousnessSettingsStore } from '@proj-airi/stage-ui/stores/modules/consciousness-settings'
@@ -8,7 +9,7 @@ import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/con
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { FieldCheckbox, FieldRange } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { watch } from 'vue'
+import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
@@ -34,6 +35,22 @@ const {
 } = storeToRefs(consciousnessStore)
 
 const { t } = useI18n()
+// These are only BÔNG's on-device counters, never Google's account/project quota.
+const localGeminiBudget = shallowRef(bongGeminiQuotaGuard.snapshot())
+const localGeminiLimits = BONG_GEMINI_FLASH_LITE_SAFETY_LIMITS
+const showLocalGeminiBudget = computed(() => activeProvider.value === 'google-generative-ai'
+  && activeModel.value === 'gemini-3.5-flash-lite')
+let budgetRefreshTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  localGeminiBudget.value = bongGeminiQuotaGuard.snapshot()
+  budgetRefreshTimer = setInterval(() => {
+    localGeminiBudget.value = bongGeminiQuotaGuard.snapshot()
+  }, 5_000)
+})
+onUnmounted(() => {
+  if (budgetRefreshTimer)
+    clearInterval(budgetRefreshTimer)
+})
 const { trackModelSwitched, trackProviderClick } = useAnalytics()
 watch(activeProvider, async (provider) => {
   if (!provider)
@@ -164,6 +181,29 @@ async function updateTopPEnabled(value: boolean) {
         </div>
       </div>
     </div>
+
+    <section
+      v-if="showLocalGeminiBudget"
+      class="border border-primary-200 rounded-xl bg-primary-50/60 p-4 text-neutral-800 dark:border-primary-800 dark:bg-primary-900/20 dark:text-neutral-100"
+      aria-label="Hạn mức Gemini cục bộ của BÔNG"
+    >
+      <div class="text-base font-semibold">
+        Hạn mức an toàn AI trên máy này
+      </div>
+      <div class="mt-1 text-sm opacity-75">
+        Gemini 3.5 Flash-Lite · bộ đếm riêng của BÔNG
+      </div>
+      <div class="grid grid-cols-1 mt-3 gap-2 text-sm sm:grid-cols-2">
+        <div>Trong ngày (giờ Thái Bình Dương): <strong>{{ localGeminiBudget.localDayCount }} / {{ localGeminiLimits.requestsPerPacificDay }}</strong></div>
+        <div>Trong 60 giây gần nhất: <strong>{{ localGeminiBudget.localMinuteCount }} / {{ localGeminiLimits.requestsPerRollingMinute }}</strong></div>
+      </div>
+      <p v-if="localGeminiBudget.coolingDown" class="mt-2 text-sm text-amber-700 font-medium dark:text-amber-300">
+        Gemini vừa báo hạn mức; BÔNG đang tạm ngừng gọi lại tự động.
+      </p>
+      <p class="mt-2 text-xs opacity-70">
+        Chỉ tính yêu cầu BÔNG đã ghi nhận trên máy này. Không phải số lượt còn lại của Google và không bao gồm các ứng dụng, thiết bị hay API key khác.
+      </p>
+    </section>
 
     <!-- Model selection section -->
     <div v-if="activeProvider && supportsModelListing">
