@@ -41,8 +41,8 @@ else {
 }
 
 export default {
-  appId: 'ai.moeru.airi',
-  productName: 'AIRI',
+  appId: 'vn.bong.desktop',
+  productName: 'BONG',
   directories: {
     output: 'dist',
     buildResources: 'build',
@@ -99,6 +99,7 @@ export default {
     '**/node_modules/@auv-js/cli-*/bin/**',
   ],
   extraResources: [
+    ...(process.env.BONG_BUNDLE_RUNTIME === 'true' ? [{ from: '../../runtime-dist/worker-maichi', to: 'bong-runtime/maichi', filter: ['**/*'] }] : []),
     {
       from: '../../engines/stage-tamagotchi-godot/out/${os}',
       to: 'godot-stage',
@@ -106,22 +107,22 @@ export default {
     },
   ],
   extraMetadata: {
-    name: 'ai.moeru.airi',
+    name: 'vn.bong.desktop',
     main: 'out/main/index.js',
     homepage: 'https://airi.moeru.ai/docs/',
-    repository: 'https://github.com/moeru-ai/airi',
+    repository: 'https://github.com/Gamevalentine/B-ng',
     license: 'MIT',
   },
   win: {
-    executableName: 'airi',
+    executableName: 'BONG',
     // NOTICE: Keep `channel: 'latest-${arch}'` for architecture-aware updater metadata.
     // electron-builder expands `${arch}` at publish-time (for example: `latest-x64`, `latest-arm64`),
     // and electron-updater later consumes that expanded channel to resolve platform-specific *.yml files.
     // This prevents cross-arch lookups such as arm64 clients reading x64 metadata.
     publish: {
       provider: 'github',
-      owner: 'moeru-ai',
-      repo: 'airi',
+      owner: 'Gamevalentine',
+      repo: 'B-ng',
       channel: 'latest-${arch}',
     },
   },
@@ -130,7 +131,7 @@ export default {
     shortcutName: '${productName}',
     uninstallDisplayName: '${productName}',
     createDesktopShortcut: 'always',
-    deleteAppDataOnUninstall: true,
+    deleteAppDataOnUninstall: false,
     oneClick: false,
     allowToChangeInstallationDirectory: true,
     runAfterFinish: true,
