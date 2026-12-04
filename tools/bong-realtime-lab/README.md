@@ -1,0 +1,8 @@
+# BÔNG realtime lab (isolated prototype)
+Base: 57bc1a06bbee9523dd61e55f91f254ae20119649. This branch is not the active app.
+Google Live API is a stateful WebSocket with AUDIO output. We request outputAudioTranscription, ignore Google's audio, and route complete transcript clauses to Mai Chi. This is a hypothesis, not a measured improvement.
+TranscriptBridge accepts delta events, buffers unfinished clauses, tags generation, cancels queued synthesis on interruption and rejects old generation events. The caller must bind generation to actual turn boundaries; Live events are not intrinsically tagged with our IDs. A transport adapter must serialize incoming messages and invalidate old work on interruption/reconnect.
+No microphone or private memory is used in the initial tests. Probe uses a temporary synthetic two-turn conversation from the existing app credential store without displaying or persisting the key. Do not embed API keys into a distributed app. Before microphone integration, explicit opt-in and an explanation of cloud audio transmission are required; prefer local ASR text input until consent. Do not enable cloud audio by default.
+Run: node --test transcript-bridge.test.mjs
+Sources: https://ai.google.dev/gemini-api/docs/live ; https://ai.google.dev/gemini-api/docs/live-guide ; https://aistudio.google.com/docs/live-api/get-started-websocket
+Next gate: compare warm text-to-first-transcript + local TTS playback against existing Gemini, cancellation and actual mic echo behavior. If not faster, retain existing runtime and evaluate persistent local or text-streaming alternatives. Never merge on synthetic timing alone.

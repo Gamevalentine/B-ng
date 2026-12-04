@@ -1,0 +1,13 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {TranscriptBridge} from './transcript-bridge.mjs';
+const harness=()=>{const queue=[],cancelled=[];const b=new TranscriptBridge({enqueue:x=>queue.push(x),cancel:x=>cancelled.push(x)});return{b,queue,cancelled}};
+const msg=(text,extra={})=>({serverContent:{outputTranscription:{text},...extra}});
+test('partial words are buffered, sentence is emitted once',()=>{const {b,queue}=harness();b.beginTurn();b.event(msg('Em đang'));assert.equal(queue.length,0);b.event(msg(' nghe anh nói.'));b.event(msg('',{turnComplete:true}));assert.deepEqual(queue.map(x=>x.text),['Em đang nghe anh nói.'])});
+test('multiple sentences in one event',()=>{const {b,queue}=harness();b.beginTurn();b.event(msg('Em hiểu rồi. Anh nói tiếp nhé.',{turnComplete:true}));assert.equal(queue.length,2)});
+test('audio output alone is ignored',()=>{const {b,queue}=harness();b.beginTurn();b.event({serverContent:{modelTurn:{parts:[{inlineData:{mimeType:'audio/pcm',data:'AA=='}}]}}});assert.equal(queue.length,0)});
+test('turnComplete flushes trailing text',()=>{const {b,queue}=harness();b.beginTurn();b.event(msg('Dạ em nghe',{turnComplete:true}));assert.equal(queue[0].text,'Dạ em nghe')});
+test('interrupt cancels generation and drops buffered transcript',()=>{const {b,queue,cancelled}=harness();const g=b.beginTurn();b.event(msg('Em đang'));b.event({serverContent:{interrupted:true}});b.event(msg(' nói tiếp.',{turnComplete:true}),g);assert.equal(queue.length,0);assert.ok(cancelled.includes(g))});
+test('new turn cancels old generation and rejects stale events',()=>{const {b,queue}=harness();const old=b.beginTurn();b.beginTurn();b.event(msg('Cũ.'),old);b.event(msg('Mới.',{turnComplete:true}));assert.deepEqual(queue.map(x=>x.text),['Mới.'])});
+test('interruption takes priority over simultaneous transcript',()=>{const {b,queue}=harness();b.beginTurn();b.event(msg('Không đọc.',{interrupted:true,turnComplete:true}));assert.equal(queue.length,0)});
+test('Vietnamese accents stay intact',()=>{const {b,queue}=harness();b.beginTurn();b.event(msg('Dạ, em là Bông!',{turnComplete:true}));assert.equal(queue[0].text,'Dạ, em là Bông!')});
