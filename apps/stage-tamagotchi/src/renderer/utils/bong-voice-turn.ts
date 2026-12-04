@@ -48,3 +48,10 @@ export function decideVoiceTurn(text: string, options: {
   if (!remainder || /^(di|nhe|em|nha|thoi)$/.test(remainder)) return { action: 'stop' }
   return { action: 'interrupt', text: clean }
 }
+
+// Early stop only from a clear, non-echo interim cue. Never submit interim text.
+export function canEarlyInterrupt(text: string, options: Omit<Parameters<typeof decideVoiceTurn>[1], 'thinking'>) {
+  if (!options.speaking || !options.natural || !options.recentSpeech.length) return false
+  const result = decideVoiceTurn(text, { ...options, thinking: false })
+  return normalize(text).split(' ').length >= 2 && (result.action === 'stop' || result.action === 'interrupt')
+}

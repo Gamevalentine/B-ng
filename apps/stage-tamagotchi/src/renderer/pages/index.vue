@@ -49,7 +49,7 @@ import { useStageWindowLifecycleStore } from '../stores/stage-window-lifecycle'
 import { useCharacterNotebookStore } from '@proj-airi/stage-ui/stores/character'
 import { parseBongReminder } from '../utils/bong-reminder-phrase'
 import { joinVoiceFragments, shouldCommitVoiceFragment, voiceTurnHoldMs } from '../utils/bong-turn-end'
-import { decideVoiceTurn } from '../utils/bong-voice-turn'
+import { canEarlyInterrupt, decideVoiceTurn } from '../utils/bong-voice-turn'
 import { isBongStopPhrase } from '../utils/bong-stop-phrase'
 import { normalizeBongWakePhrase } from '../utils/bong-transcript'
 import { resolveFadeOnHoverInteraction } from '../utils/fade-on-hover'
@@ -392,6 +392,13 @@ const notebook = useCharacterNotebookStore()
 const bargeEnabled = useLocalStorage('bong/voice-stop-enabled', false)
 const conversationMode = useLocalStorage('bong/conversation-mode', false)
 let voiceTurnBusy = false
+let earlyInterrupt: { session: string, recent: string[] } | undefined
+let earlyInterruptTimer: ReturnType<typeof setTimeout> | undefined
+function clearEarlyInterrupt() {
+  if (earlyInterruptTimer) clearTimeout(earlyInterruptTimer)
+  earlyInterruptTimer = undefined
+  earlyInterrupt = undefined
+}
 let pendingVoiceFragment: { text: string, session: string, created: number } | undefined
 let pendingVoiceTimer: ReturnType<typeof setTimeout> | undefined
 let lastVadEnd = 0
@@ -423,6 +430,7 @@ watch(isListeningToUtterance, listening => {
 })
 watch([enabled, conversationMode, () => chatSession.activeSessionId], () => {
   clearPendingVoiceFragment()
+  clearEarlyInterrupt()
   speechOutput.clearVoiceTiming()
 })
 let lastVoiceFinal = { text: '', at: 0 }
@@ -682,7 +690,9 @@ async function sendVoiceInputTextToChat(text: string) {
 /** Sends completed streaming-ASR sentences to captions and chat. */
 async function handleStreamingSentenceEnd(delta: string, forceCommit = false) {
   let finalText = normalizeBongWakePhrase(delta)
-  if (conversationMode.value && enabled.value && !nowSpeaking.value && !isVoiceInputSuppressed() && !isBongStopPhrase(finalText) && !forceCommit) {
+  const early = earlyInterrupt?.session === chatSession.activeSessionId ? earlyInterrupt : undefined
+  if (early) clearEarlyInterrupt()
+  if (!early && conversationMode.value && enabled.value && !nowSpeaking.value && !isVoiceInputSuppressed() && !isBongStopPhrase(finalText) && !forceCommit) {
     const previous = pendingVoiceFragment
     if (previous && previous.session === chatSession.activeSessionId) finalText = joinVoiceFragments(previous.text, finalText)
     clearPendingVoiceFragment()
@@ -695,13 +705,13 @@ async function handleStreamingSentenceEnd(delta: string, forceCommit = false) {
   } else if (isBongStopPhrase(finalText)) clearPendingVoiceFragment()
   const decision = decideVoiceTurn(finalText, {
     enabled: enabled.value,
-    speaking: nowSpeaking.value,
+    speaking: !!early || nowSpeaking.value,
     thinking: chatStore.sending,
     suppressed: isVoiceInputSuppressed(),
     natural: conversationMode.value,
     canStop: !!canVoiceStop.value,
     explicitStop: isBongStopPhrase(finalText),
-    recentSpeech: speechOutput.recentSpokenText,
+    recentSpeech: early?.recent ?? speechOutput.recentSpokenText,
   })
   if (decision.action === 'ignore' || voiceTurnBusy) return
   if (decision.action === 'stop') clearPendingVoiceFragment()
@@ -731,6 +741,21 @@ async function handleStreamingSentenceEnd(delta: string, forceCommit = false) {
 
 /** Replaces the caption with the provider's current volatile transcript. */
 function handleStreamingTranscriptionUpdate(text: string) {
+  const cue = normalizeBongWakePhrase(text)
+  if (!earlyInterrupt && !voiceTurnBusy && canEarlyInterrupt(cue, {
+    enabled: enabled.value, speaking: nowSpeaking.value, natural: conversationMode.value,
+    canStop: !!canVoiceStop.value, suppressed: isVoiceInputSuppressed(),
+    explicitStop: isBongStopPhrase(cue), recentSpeech: speechOutput.recentSpokenText,
+  })) {
+    earlyInterrupt = { session: chatSession.activeSessionId, recent: [...speechOutput.recentSpokenText] }
+    // Keep ASR alive until its final result; don't submit interim words.
+    earlyInterruptTimer = setTimeout(() => {
+      clearEarlyInterrupt()
+      assistantSpeechSuppressedUntil.value = assistantSpeechCooldownDeadline()
+      scheduleAssistantSpeechResume()
+    }, 8000)
+    void interruptBong().catch(error => reportVoiceInputFailure('early interruption', error))
+  }
   if (nowSpeaking.value || isVoiceInputSuppressed())
     return
 
@@ -836,6 +861,7 @@ async function startAudioInteractionConsumers() {
 async function stopAudioInteractionConsumers(options: StopAudioInteractionOptions = {}) {
   const flushTranscript = options.flushTranscript ?? true
   clearPendingVoiceFragment()
+  clearEarlyInterrupt()
 
   clearAssistantSpeechResumeTimer()
   clearHearingInput()
@@ -900,6 +926,7 @@ watch(nowSpeaking, async (speaking) => {
     return
   }
 
+  if (earlyInterrupt && canVoiceStop.value) return
   assistantSpeechSuppressedUntil.value = assistantSpeechCooldownDeadline()
   if (canVoiceStop.value) {
     try { await voiceInputInteractionLifecycle.stop({ flushTranscript: false }) }
@@ -915,6 +942,7 @@ watch(canVoiceStop, (allowed) => {
 // BÔNG opens directly into the companion. AI setup stays available in settings.
 
 onUnmounted(() => {
+  clearEarlyInterrupt()
   clearPendingVoiceFragment()
   if (reminderTimer) clearInterval(reminderTimer)
   removeStreamingTranscriptionConsumer(transcriptionConsumerId)

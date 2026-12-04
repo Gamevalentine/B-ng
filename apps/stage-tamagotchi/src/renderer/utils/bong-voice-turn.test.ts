@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decideVoiceTurn, isLikelyBongEcho } from './bong-voice-turn'
+import { canEarlyInterrupt, decideVoiceTurn, isLikelyBongEcho } from './bong-voice-turn'
 
 const defaults = { enabled: true, speaking: true, thinking: false, suppressed: false, natural: true, canStop: true, explicitStop: false, recentSpeech: ['Em đang giải thích về lịch học ngày mai.'] }
 describe('BÔNG conversational turn gate', () => {
@@ -17,4 +17,16 @@ describe('BÔNG conversational turn gate', () => {
   it('blocks during speaker cooldown', () => expect(decideVoiceTurn('Khoan đã anh hỏi thêm', { ...defaults, suppressed: true })).toEqual({ action: 'ignore' }))
   it('preserves queued quiet turns outside opt-in mode', () => expect(decideVoiceTurn('Anh hỏi thêm', { ...defaults, speaking: false, thinking: true, natural: false })).toEqual({ action: 'send', text: 'Anh hỏi thêm' }))
   it('does not mistake reordered vocabulary for an echo', () => expect(isLikelyBongEcho('Ngày mai em giải thích lịch học', defaults.recentSpeech)).toBe(false))
+})
+
+describe('early interruption gate', () => {
+  const options = { enabled: true, speaking: true, natural: true, canStop: true, suppressed: false, explicitStop: false, recentSpeech: ['Em đang giải thích bài học cho anh.'] }
+  it('accepts a clear interim cue', () => expect(canEarlyInterrupt('Khoan đã', options)).toBe(true))
+  it('rejects unstable single-word input', () => expect(canEarlyInterrupt('Khoan', options)).toBe(false))
+  it('rejects background speech', () => expect(canEarlyInterrupt('Anh đi học', options)).toBe(false))
+  it('rejects an echo', () => expect(canEarlyInterrupt('Khoan đã', { ...options, recentSpeech: ['Anh có thể nói khoan đã'] })).toBe(false))
+  it('requires opt-in and echo cancellation', () => {
+    expect(canEarlyInterrupt('Khoan đã', { ...options, canStop: false })).toBe(false)
+    expect(canEarlyInterrupt('Khoan đã', { ...options, natural: false })).toBe(false)
+  })
 })
