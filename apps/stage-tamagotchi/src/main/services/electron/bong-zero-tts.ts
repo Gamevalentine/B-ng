@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
@@ -14,9 +15,13 @@ let sequence = 0
 const jobs = new Map<number, Pending>()
 
 function baseDirectory(): string {
-  return process.env.BONG_ZEROTTS_DIR?.trim()
-    ? resolve(process.env.BONG_ZEROTTS_DIR.trim())
-    : resolve(process.cwd(), '..', '..', 'tools', 'bong-tts', 'zerotts')
+  const override = process.env.BONG_ZEROTTS_DIR?.trim()
+  if (override)
+    return resolve(override)
+  const packaged = process.resourcesPath && join(process.resourcesPath, 'bong-runtime', 'maichi')
+  if (packaged && existsSync(join(packaged, 'worker-maichi.exe')))
+    return packaged
+  return resolve(process.cwd(), '..', '..', 'tools', 'bong-tts', 'zerotts')
 }
 
 function rejectJobs(error: Error) {
@@ -41,25 +46,29 @@ function ensureMaiChiWorker(): Promise<void> {
     return bootPromise
 
   const base = baseDirectory()
-  const python = join(base, 'venv', 'Scripts', 'python.exe')
+  const bundledWorker = join(base, 'worker-maichi.exe')
+  const bundled = existsSync(bundledWorker)
+  const python = bundled ? bundledWorker : join(base, 'venv', 'Scripts', 'python.exe')
   const worker = join(base, 'worker-maichi.py')
-  if (!existsSync(python) || !existsSync(worker))
-    return Promise.reject(new Error('ZeroTTS Mai Chi chưa được cài đặt trên ổ E.'))
+  if (!existsSync(python) || (!bundled && !existsSync(worker)) || (bundled && !existsSync(join(base, 'model', 'config.json'))))
+    return Promise.reject(new Error('Thiếu runtime hoặc mô hình ZeroTTS Mai Chi.'))
 
   bootPromise = new Promise<void>((resolveReady, rejectReady) => {
-    const temp = resolve(base, '..', 'tmp')
+    const temp = join(tmpdir(), 'bong-maichi')
+    mkdirSync(temp, { recursive: true })
     const env = {
       ...process.env,
       HF_HOME: join(base, 'hf-cache'),
       HUGGINGFACE_HUB_CACHE: join(base, 'hf-cache', 'hub'),
       HF_HUB_OFFLINE: '1',
+      ...(bundled ? { BONG_MAICHI_MODEL_DIR: join(base, 'model') } : {}),
       TEMP: temp,
       TMP: temp,
       PYTHONPYCACHEPREFIX: join(temp, 'pycache'),
       OMP_NUM_THREADS: '4',
       OPENBLAS_NUM_THREADS: '4',
     }
-    const child = spawn(python, ['-u', worker], {
+    const child = spawn(python, bundled ? [] : ['-u', worker], {
       env, cwd: base, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     })
     processHandle = child
