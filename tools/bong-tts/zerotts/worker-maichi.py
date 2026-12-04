@@ -23,6 +23,15 @@ def load_model():
     if os.environ.get("BONG_MAICHI_PROFILE") == "native-q8":
         from maichi_native import NativeMaiChi
         return NativeMaiChi(Path(__file__).resolve().parent), "native-q8-cfg1"
+    if os.environ.get("BONG_MAICHI_PROFILE") == "int8-experiment":
+        candidate = Path(__file__).resolve().parent / "model-int8-candidate"
+        manifest = json.loads((candidate / "bong-int8-validated.json").read_text(encoding="utf-8"))
+        names = {"text_encoder.onnx", "prefix_step.onnx", "local_frame_decode.onnx"}
+        if manifest.get("format") != "bong-int8-v1" or manifest.get("voice") != "maichi" or manifest.get("cfg") != 1.5 or {g["file"] for g in manifest["graphs"]} != names or not all((candidate / "onnx" / g["file"]).stat().st_size == g["bytes"] for g in manifest["graphs"]):
+            raise ValueError("Invalid experimental INT8 assets")
+        from maichi_cpu import load_fast_cpu_model
+        model, cached = load_fast_cpu_model(candidate, threads=2)
+        return model, "int8-experiment-cache"+str(cached)
     # Quality-first default: original unquantized ZeroTTS Mai Chi C.
     return ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", local_files_only=True), "fp32-original-cfg15"
 

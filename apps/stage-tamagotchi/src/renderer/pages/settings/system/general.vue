@@ -29,10 +29,11 @@ const notebook = useCharacterNotebookStore()
 const memory = usePersonalMemoryStore()
 const bargeEnabled = useLocalStorage('bong/voice-stop-enabled', false)
 const conversationMode = useLocalStorage('bong/conversation-mode', false)
-const maiChiProfile = shallowRef<'classic' | 'native-q8'>('classic')
+const maiChiProfile = shallowRef<'classic' | 'int8-experiment' | 'native-q8'>('classic')
 const nativeAvailable = shallowRef(false)
+const int8Available = shallowRef(false)
 const nativeProfileBusy = shallowRef(false)
-async function refreshMaiChiProfile(profile?: 'classic' | 'native-q8') {
+async function refreshMaiChiProfile(profile?: 'classic' | 'int8-experiment' | 'native-q8') {
   if (nativeProfileBusy.value) return
   nativeProfileBusy.value = true
   try {
@@ -40,14 +41,15 @@ async function refreshMaiChiProfile(profile?: 'classic' | 'native-q8') {
     const state = await response.json()
     maiChiProfile.value = state.profile
     nativeAvailable.value = !!state.nativeAvailable
-    if (!response.ok) { toast.error('Giọng đang hoạt động hoặc chưa cài Native. Hãy thử khi BÔNG ngừng nói.'); return }
+    int8Available.value = !!state.int8Available
+    if (!response.ok) { toast.error('Giọng đang hoạt động hoặc chưa cài động cơ thử nghiệm. Hãy thử khi BÔNG ngừng nói.'); return }
     if (profile) {
       const warm = await fetch('airi-bong-tts://local/v1/audio/warmup', { method: 'POST' })
       if (!warm.ok) {
         await fetch('airi-bong-tts://local/v1/audio/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile: 'classic' }) })
         maiChiProfile.value = 'classic'
-        toast.error('Không nạp được Native, đã chọn lại Mai Chi C.')
-      } else toast.success(profile === 'native-q8' ? 'Mai Chi Native Q8 đã sẵn sàng' : 'Mai Chi C đã sẵn sàng')
+        toast.error('Không nạp được động cơ thử nghiệm, đã chọn lại Mai Chi C.')
+      } else toast.success(profile === 'native-q8' ? 'Mai Chi Native Q8 đã sẵn sàng' : profile === 'int8-experiment' ? 'Mai Chi INT8 đã sẵn sàng' : 'Mai Chi C đã sẵn sàng')
     }
   } catch { toast.error('Không kết nối được dịch vụ giọng nói.') }
   finally { nativeProfileBusy.value = false }
@@ -248,9 +250,10 @@ function clearActivityLog() {
       </section>
               <section class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
           <h3 class="font-semibold">Động cơ giọng Mai Chi</h3>
-          <p class="mt-1 text-xs text-neutral-500">Mai Chi C gốc (FP32, CFG 1,5) là mặc định, ưu tiên chất lượng tiếng Việt. Native Q8 (CFG 1,0) là chế độ thử nghiệm nhanh hơn; chất giọng có thể khác. Lựa chọn chỉ áp dụng trong phiên chạy hiện tại.</p>
+          <p class="mt-1 text-xs text-neutral-500">Mai Chi C gốc (FP32, CFG 1,5) là mặc định, ưu tiên chất lượng tiếng Việt. INT8 (CFG 1,5) và Native Q8 (CFG 1,0) là hai chế độ thử nghiệm nhanh hơn; chất giọng có thể khác. Lựa chọn chỉ áp dụng trong phiên chạy hiện tại.</p>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" :disabled="nativeProfileBusy" :class="maiChiProfile === 'classic' ? 'bg-emerald-700 text-white' : 'border'" class="rounded-lg px-3 py-2 text-sm" @click="refreshMaiChiProfile('classic')">Mai Chi C</button>
+            <button type="button" :disabled="nativeProfileBusy || !int8Available" :class="maiChiProfile === 'int8-experiment' ? 'bg-emerald-700 text-white' : 'border'" class="rounded-lg px-3 py-2 text-sm" @click="refreshMaiChiProfile('int8-experiment')">Mai Chi INT8 (thử nghiệm)</button>
             <button type="button" :disabled="nativeProfileBusy || !nativeAvailable" :class="maiChiProfile === 'native-q8' ? 'bg-emerald-700 text-white' : 'border'" class="rounded-lg px-3 py-2 text-sm" @click="refreshMaiChiProfile('native-q8')">Native Q8 (thử nghiệm)</button>
           </div>
           <p v-if="nativeProfileBusy" class="mt-2 text-xs">Đang kiểm tra hoặc nạp mô hình...</p>

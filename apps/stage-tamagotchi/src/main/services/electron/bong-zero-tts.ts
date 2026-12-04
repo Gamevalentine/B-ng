@@ -11,7 +11,7 @@ let processHandle: ChildProcessWithoutNullStreams | undefined
 let bootPromise: Promise<void> | undefined
 let sequence = 0
 let workerReady = false
-let maiChiProfile: 'classic' | 'native-q8' = 'classic'
+let maiChiProfile: 'classic' | 'int8-experiment' | 'native-q8' = 'classic'
 const jobs = new Map<number, Pending>()
 // Small, short-lived cache: exact matches only, no disk writes.
 const recentAudio = new Map<string, { wav: Uint8Array, expires: number }>()
@@ -57,13 +57,15 @@ function stopWorker(reason: string) {
 export function getMaiChiProfile() {
   const base = baseDirectory()
   const nativeAvailable = ['bong-stream-probe.exe', 'zerotts-q8_0.gguf', 'maichi.bin', 'libc++.dll', 'libunwind.dll'].every(file => existsSync(join(base, 'native-q8', file))) && existsSync(join(base, 'maichi_native.py')) && existsSync(join(base, 'model-int8-candidate', 'config.json'))
-  return { profile: maiChiProfile, nativeAvailable, ready: workerReady }
+  const int8Available = ['bong-int8-validated.json', 'config.json', 'onnx/text_encoder.onnx', 'onnx/prefix_step.onnx', 'onnx/local_frame_decode.onnx'].every(file => existsSync(join(base, 'model-int8-candidate', file))) && existsSync(join(base, 'maichi_cpu.py'))
+  return { profile: maiChiProfile, nativeAvailable, int8Available, ready: workerReady }
 }
 
 export function setMaiChiProfile(profile: unknown): boolean {
-  if (profile !== 'classic' && profile !== 'native-q8') return false
+  if (profile !== 'classic' && profile !== 'native-q8' && profile !== 'int8-experiment') return false
   if (profile === maiChiProfile) return true
   if (profile === 'native-q8' && !getMaiChiProfile().nativeAvailable) return false
+  if (profile === 'int8-experiment' && !getMaiChiProfile().int8Available) return false
   if (!releaseIdleMaiChiWorker()) return false
   maiChiProfile = profile
   return true

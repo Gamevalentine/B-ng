@@ -649,13 +649,13 @@ const speechPipeline = createSpeechPipeline<AudioBuffer>({
 
       if (activeSpeechProvider.value === 'bong-zerotts-local' && voice.id === 'vi-VN-maichi' && model === 'zerotts-maichi' && typeof window !== 'undefined') {
         // The original Mai Chi C must use complete WAV synthesis. The
-        // experimental Q8 engine alone uses the chunked streaming path.
-        let nativeProfile = false
+        // experimental INT8 and Q8 engines use the chunked streaming path.
+        let experimentalStreaming = false
         try {
           const response = await fetch('airi-bong-tts://local/v1/audio/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal })
-          nativeProfile = response.ok && (await response.json()).profile === 'native-q8'
+          experimentalStreaming = response.ok && ['native-q8', 'int8-experiment'].includes((await response.json()).profile)
         } catch { signal.throwIfAborted() }
-        if (nativeProfile) {
+        if (experimentalStreaming) {
         const controller = new AbortController()
         const cancel = () => controller.abort()
         const combined = AbortSignal.any([signal, controller.signal])
