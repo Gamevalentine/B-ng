@@ -27,6 +27,9 @@ import {
   AIRI_CHAT_ROUND_ID_HEADER,
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
+import { BongEmptyChatReplyError, shouldReportBongEmptyGeminiReply } from './ai/chat-llm/bong-empty-reply'
+import { withCurrentWeatherContext } from './ai/chat-llm/bong-weather-context'
+import { BongLocalQuotaError } from './ai/chat-llm/bong-gemini-budget'
 import { useLLM } from './ai/chat-llm/llm'
 import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
@@ -261,6 +264,7 @@ export const useChatStore = defineStore('chat', () => {
   ) {
     let llmTextLength = 0
     let llmOutputChunkCount = 0
+    let llmToolEventCount = 0
     const llmOutputChunkLengths: number[] = []
     const headers = { ...options?.headers }
     if (getProviderMode(activeProvider.value) === 'official' && options?.requestCorrelation) {
@@ -340,6 +344,17 @@ export const useChatStore = defineStore('chat', () => {
     }
     options?.abortSignal?.throwIfAborted()
 
+    // The model sometimes promises to check weather without ever calling get_weather.
+    // Fetch current weather through the existing read-only tool before generation,
+    // so the answer is grounded without an additional Gemini request.
+    const weatherTool = useLlmToolsStore().activeTools.find(tool => tool.function.name === 'get_weather')
+    if (weatherTool?.execute) {
+      providerContext = await withCurrentWeatherContext(providerContext, async (city) => {
+        const result = await weatherTool.execute!({ city })
+        return typeof result === 'string' ? result : JSON.stringify(result)
+      }, options?.abortSignal)
+    }
+
     const providerMessages = renderConversationPreview(providerContext)
     if (options?.requestCorrelation?.conversationId)
       contextObservability.captureProviderPromptProjection(options.requestCorrelation.conversationId, providerMessages)
@@ -361,6 +376,9 @@ export const useChatStore = defineStore('chat', () => {
         headers,
         describeToolImage,
         onStreamEvent: async (event: StreamEvent) => {
+          if (event.type === 'tool-call' || event.type === 'tool-result' || event.type === 'tool-error')
+            llmToolEventCount += 1
+
           if (isTextDelta(event)) {
             llmOutputChunkCount += 1
             llmOutputChunkLengths.push(event.text.length)
@@ -376,6 +394,15 @@ export const useChatStore = defineStore('chat', () => {
           await options?.onStreamEvent?.(event)
         },
       })
+
+      if (shouldReportBongEmptyGeminiReply({
+        providerId: activeProvider.value,
+        model,
+        visibleTextLength: llmTextLength,
+        toolEventCount: llmToolEventCount,
+      })) {
+        throw new BongEmptyChatReplyError()
+      }
     }
     finally {
       llmSpan.setAttribute(IOAttributes.LLMOutputChunkCount, llmOutputChunkCount)
@@ -545,22 +572,28 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function formatChatError(error: unknown) {
+    if (error instanceof BongEmptyChatReplyError)
+      return error.message
+
+    if (error instanceof BongLocalQuotaError)
+      return error.message
+
     const message = errorMessageFrom(error) ?? ''
     const normalized = message.toLowerCase()
 
-    if (normalized.includes('payment_required') || normalized.includes('insufficient flux') || /(^|\D)402(\D|$)/.test(message))
+    if (normalized.includes('payment_required') || normalized.includes('insufficient flux') || /(?:^|\D)402(?:\D|$)/.test(message))
       return 'Nhà cung cấp AI báo tài khoản hoặc hạn mức hiện tại không đủ để xử lý yêu cầu. Hãy đổi nhà cung cấp hoặc mô hình, hoặc kiểm tra hạn mức tài khoản.'
 
-    if (normalized.includes('unauthorized') || /(^|\D)401(\D|$)/.test(message))
+    if (normalized.includes('unauthorized') || /(?:^|\D)401(?:\D|$)/.test(message))
       return 'Khóa API hoặc thông tin xác thực không hợp lệ. Hãy kiểm tra lại cấu hình nhà cung cấp AI.'
 
-    if (normalized.includes('forbidden') || /(^|\D)403(\D|$)/.test(message))
+    if (normalized.includes('forbidden') || /(?:^|\D)403(?:\D|$)/.test(message))
       return 'Nhà cung cấp AI từ chối yêu cầu này. Hãy kiểm tra quyền truy cập của tài khoản hoặc khóa API.'
 
-    if (normalized.includes('rate limit') || normalized.includes('too many requests') || /(^|\D)429(\D|$)/.test(message))
+    if (normalized.includes('rate limit') || normalized.includes('too many requests') || /(?:^|\D)429(?:\D|$)/.test(message))
       return 'Đã vượt quá giới hạn yêu cầu của nhà cung cấp AI. Hãy chờ một lúc rồi thử lại.'
 
-    if (normalized.includes('high demand') || normalized.includes('unavailable') || /(^|\D)503(\D|$)/.test(message))
+    if (normalized.includes('high demand') || normalized.includes('unavailable') || /(?:^|\D)503(?:\D|$)/.test(message))
       return 'Mô hình AI đang quá tải tạm thời. AIRI sẽ cần đổi sang mô hình ổn định hơn hoặc thử lại sau ít phút.'
 
     console.error('[chat] Provider error:', error)

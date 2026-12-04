@@ -8,6 +8,7 @@ import { listModels } from '@xsai/model'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
+import { bongGeminiQuotaGuard, isGuardedGeminiModel } from './bong-gemini-budget'
 import { resolveLlmTools } from './tool-resolver'
 
 export type { StreamEvent, StreamOptions } from '@proj-airi/core-agent'
@@ -24,27 +25,41 @@ export const useLLM = defineStore('llm', () => {
   const contentArrayCompatibility = ref<Map<string, boolean>>(new Map())
 
   async function stream(model: string, chatProvider: GenerationProvider, context: Conversation, options?: LlmStreamOptions) {
-    const key = modelKey(model, chatProvider.generation(model))
+    const generation = chatProvider.generation(model)
+    const key = modelKey(model, generation)
+    // Only the verified Gemini Free Tier endpoint/model is guarded locally.
+    // The guard is a safety cushion, NOT Google's authoritative API quota.
+    const baseURL = String((generation as { config?: { baseURL?: string } }).config?.baseURL ?? '')
+    const quotaGuard = isGuardedGeminiModel(model, baseURL) ? bongGeminiQuotaGuard : undefined
     let toolExecutionStarted = false
     const { tools: customTools, describeToolImage, ...streamOptions } = options ?? {}
     const builtinToolsResolver = () => resolveLlmTools({ customTools, describeImage: describeToolImage })
 
-    const runStream = () => coreStreamFrom({
-      model,
-      chatProvider,
-      conversation: context,
-      options: {
-        ...streamOptions,
-        onStreamEvent: async (event) => {
-          if (event.type === 'tool-call')
-            toolExecutionStarted = true
-          await streamOptions.onStreamEvent?.(event)
-        },
-        toolsCompatibility: toolsCompatibility.value,
-        contentArrayCompatibility: contentArrayCompatibility.value,
-      },
-      builtinToolsResolver,
-    })
+    const runStream = async () => {
+      quotaGuard?.reserve()
+      try {
+        await coreStreamFrom({
+          model,
+          chatProvider,
+          conversation: context,
+          options: {
+            ...streamOptions,
+            onStreamEvent: async (event) => {
+              if (event.type === 'tool-call')
+                toolExecutionStarted = true
+              await streamOptions.onStreamEvent?.(event)
+            },
+            toolsCompatibility: toolsCompatibility.value,
+            contentArrayCompatibility: contentArrayCompatibility.value,
+          },
+          builtinToolsResolver,
+        })
+      }
+      catch (error) {
+        quotaGuard?.recordProviderFailure(error)
+        throw error
+      }
+    }
 
     try {
       await runStream()
