@@ -62,7 +62,7 @@ async function evaluate(target, expression) {
   return result.result.value
 }
 try {
-  const onboarding = await waitFor('onboarding window', async () => (await targets()).find(t => /#\\/onboarding/.test(t.url)))
+  const onboarding = await waitFor('onboarding window', async () => (await targets()).find(t => t.url.includes('#/onboarding')))
   const coords = await waitFor('visible local setup button', async () => evaluate(onboarding, `(() => {
     const buttons = [...document.querySelectorAll('button')];
     const b = buttons.find(e => !e.disabled && /setup.*provider|set up.*provider|thiết lập nhà cung cấp|setup without|thiết lập.*không đăng nhập/i.test(e.innerText));
@@ -75,9 +75,9 @@ try {
   await cdp(onboarding,'Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...coords})
   await cdp(onboarding,'Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...coords})
   await waitFor('Gemini provider selection', async () => evaluate(onboarding, '/Gemini|Google Generative AI/i.test(document.body.innerText)'))
-  const stage = await waitFor('main renderer', async () => (await targets()).find(t => /#\\/(?:\\?|$)/.test(t.url)))
+  const stage = await waitFor('main renderer', async () => (await targets()).find(t => t.url.split('#')[1]?.split('?')[0] === '/'))
   await waitFor('stage loading overlay cannot intercept input', async () => evaluate(stage, `(() => {
-    const overlay = [...document.querySelectorAll('div')].find(e => e.classList.contains('z-99') && e.innerText.trim()==='Loading...');
+    const overlay = [...document.querySelectorAll('div')].find(e => e.classList.contains('z-99') && e.textContent.trim()==='Loading...');
     return !!overlay && getComputedStyle(overlay).pointerEvents === 'none';
   })()`))
   console.log('Packaged BONG startup: onboarding button click, provider selection and non-blocking stage overlay PASS')
