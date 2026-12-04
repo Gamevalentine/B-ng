@@ -1,17 +1,36 @@
 <script setup lang="ts">
 import type { AgentApp, AgentTemplate } from '../../utils/bong-agent-plan'
 import { useCharacterNotebookStore } from '@proj-airi/stage-ui/stores/character'
-import { computed, ref } from 'vue'
+import { computed, ref, onUnmounted } from 'vue'
+import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { agentSearchFolder, agentReadFolderFile, agentRevokeFolder } from '../../../shared/eventa/computer-use'
+import { useAgentCenterModel } from '../../utils/bong-agent-center-model'
 import { useProactiveCompanionStore } from '../../stores/proactive-companion'
 import { agentApps, agentProgress, buildAgentPlan } from '../../utils/bong-agent-plan'
 
 const notebook = useCharacterNotebookStore()
 const companion = useProactiveCompanionStore()
 const goal = ref('')
-const template = ref<AgentTemplate>('check')
+const template = ref<AgentTemplate | 'ai'>('ai')
 const app = ref<AgentApp>('notepad')
 const query = ref('Notepad')
 const plan = ref<ReturnType<typeof buildAgentPlan>>()
+const model = useAgentCenterModel()
+const selectFolder = useElectronEventaInvoke(agentSearchFolder)
+const readFolderFile = useElectronEventaInvoke(agentReadFolderFile)
+const revokeFolder = useElectronEventaInvoke(agentRevokeFolder)
+const folderQuery = ref('')
+const folder = ref('')
+const files = ref<{id:string,relativePath:string,bytes:number}[]>([])
+const truncated = ref(false)
+const analysisGoal = ref('Phân tích nội dung và đề xuất cải thiện; nêu những phần chưa đủ dữ liệu.')
+const analysisText = ref('')
+const working = ref('')
+const fileError = ref('')
+let controller: AbortController | undefined
+let disposed = false
+const activeStep = computed(() => notebook.workflows.find(w => w.status==='running'||w.status==='waiting-approval'))
+onUnmounted(()=>{disposed=true;controller?.abort();void revokeFolder({}).catch(()=>{})})
 const error = ref('')
 const notice = ref('')
 const busy = ref(false)
@@ -27,7 +46,27 @@ const labels: Record<string,string> = { scheduled:'Đã lên lịch',queued:'Ch�
 const statusLabel = (status:string)=>labels[status]??status
 const date = (ms:number)=>new Date(ms).toLocaleString('vi-VN')
 function changed(){plan.value=undefined;error.value='';notice.value=''}
-function preview(){changed();try{plan.value=buildAgentPlan({goal:goal.value,template:template.value,app:app.value,query:query.value})}catch(e){error.value=e instanceof Error?e.message:'Không tạo được kế hoạch.'}}
+async function preview(){
+  if(busy.value)return
+  changed()
+  if(template.value!=='ai'){try{plan.value=buildAgentPlan({goal:goal.value,template:template.value,app:app.value,query:query.value})}catch(e){error.value=e instanceof Error?e.message:'Không tạo được kế hoạch.'}return}
+  if(!goal.value.trim())return
+  busy.value=true;working.value='AI đang lập kế hoạch';const task=new AbortController();controller=task
+  const timeout=setTimeout(()=>task.abort(),30000)
+  try{const draft=await model.plan(goal.value.trim(),task.signal);if(!disposed&&!task.signal.aborted)plan.value=draft}catch(e){if(!disposed)error.value=task.signal.aborted?'Đã hủy hoặc hết thời gian lập kế hoạch.':e instanceof Error?e.message:'Không tạo được kế hoạch AI.'}finally{clearTimeout(timeout);controller=undefined;working.value='';busy.value=false}
+}
+async function searchFolder(){
+  if(busy.value)return
+  busy.value=true;working.value='Chọn và tìm tệp trong thư mục';fileError.value='';files.value=[];folder.value='';analysisText.value='';truncated.value=false
+  try{const result=await selectFolder({query:folderQuery.value.trim()});if(disposed){await revokeFolder({});return}if(result.cancelled)return;folder.value=result.folder;files.value=result.files;truncated.value=result.truncated}catch{fileError.value='Không tìm được tệp hoặc thư mục không được hỗ trợ.'}finally{busy.value=false;working.value=''}
+}
+async function clearFolder(){if(busy.value)return;await revokeFolder({});folder.value='';files.value=[];analysisText.value='';truncated.value=false}
+async function analyzeFile(id:string){
+  if(busy.value||!analysisGoal.value.trim())return
+  busy.value=true;working.value='Chờ xác nhận chia sẻ tệp';fileError.value='';analysisText.value=''
+  const task=new AbortController();controller=task;let timer:ReturnType<typeof setTimeout>|undefined
+  try{const file=await readFolderFile({id});if(disposed||task.signal.aborted||file.cancelled)return;working.value='AI đang phân tích '+file.name;timer=setTimeout(()=>task.abort(),60000);analysisText.value=await model.analyze({name:file.name,text:file.text,goal:analysisGoal.value.trim()},task.signal,t=>{if(!disposed&&!task.signal.aborted)analysisText.value=t})}catch{if(!disposed)fileError.value=task.signal.aborted?'Đã hủy hoặc hết thời gian phân tích.':'Không thể đọc hoặc phân tích tệp; quyền có thể đã hết hạn.'}finally{if(timer)clearTimeout(timer);controller=undefined;working.value='';busy.value=false}
+}
 async function submit(){
   if(!plan.value||busy.value)return
   busy.value=true;error.value='';notice.value=''
@@ -72,14 +111,17 @@ async function resume(id:string){
     </div>
     <section class="panel">
       <h3>Giao công việc mới</h3>
-      <p class="muted">Chọn mẫu cố định, xem từng bước rồi xác nhận. Với mục tiêu tự do phức tạp, giao việc qua khung chat BÔNG; quy trình được tạo sẽ xuất hiện ở đây.</p>
+      <p class="muted">Nhập mục tiêu tự do để AI đề xuất kế hoạch, hoặc chọn mẫu cố định. Chỉ mục tiêu được gửi cho AI khi lập kế hoạch. BÔNG chỉ thực hiện các bước đã xác nhận; chưa hỗ trợ lệnh tùy ý.</p>
       <form class="form" @submit.prevent="preview">
+        <fieldset :disabled="busy" class="form" style="border:0;padding:0;margin:0;min-width:0">
         <label>Mục tiêu<textarea v-model="goal" maxlength="500" required rows="2" placeholder="Ví dụ: Mở Notepad rồi kiểm tra cửa sổ" @input="changed"/></label>
-        <label>Mẫu công việc<select v-model="template" @change="changed"><option value="check">Kiểm tra thiết bị và quyền</option><option value="find">Tìm cửa sổ đang mở</option><option value="launch">Mở ứng dụng và kiểm tra</option></select></label>
+        <label>Mẫu công việc<select v-model="template" @change="changed"><option value="ai">AI tự lập kế hoạch</option><option value="check">Kiểm tra thiết bị và quyền</option><option value="find">Tìm cửa sổ đang mở</option><option value="launch">Mở ứng dụng và kiểm tra</option></select></label>
         <label v-if="template==='launch'">Ứng dụng<select v-model="app" @change="query=agentApps[app];changed()"><option v-for="(name,key) in agentApps" :key="key" :value="key">{{ name }}</option></select></label>
-        <label v-if="template!=='check'">Một phần tiêu đề cửa sổ<input v-model="query" maxlength="200" required placeholder="Notepad" @input="changed"><small>Nhập theo ngôn ngữ Windows của anh. Không tìm thấy sẽ tạm dừng, không tự mở lại.</small></label>
-        <button type="submit" class="primary" :disabled="busy">Xem kế hoạch</button>
+        <label v-if="template==='find'||template==='launch'">Một phần tiêu đề cửa sổ<input v-model="query" maxlength="200" required placeholder="Notepad" @input="changed"><small>Nhập theo ngôn ngữ Windows của anh. Không tìm thấy sẽ tạm dừng, không tự mở lại.</small></label>
+        <button type="submit" class="primary" :disabled="busy">{{ template==='ai'?'AI lập kế hoạch':'Xem kế hoạch' }}</button>
+        </fieldset>
       </form>
+      <p v-if="working" class="muted" role="status">{{ working }} <button v-if="controller" class="secondary" type="button" @click="controller?.abort()">Hủy</button></p>
       <div v-if="plan" class="preview">
         <strong>Kế hoạch chờ xác nhận</strong>
         <ol><li v-for="(step,i) in plan.steps" :key="i"><span>{{ i+1 }}. {{ step.title }}</span><small>{{ step.requiresApproval?'Cần duyệt':'Chỉ đọc' }}</small><code>{{ step.action.argv.join(' ') }}</code></li></ol>
@@ -87,6 +129,27 @@ async function resume(id:string){
         <button class="secondary" type="button" @click="changed">Hủy bản xem trước</button>
       </div>
       <p v-if="notice" class="muted" role="status">{{ notice }}</p><p v-if="error" class="error" role="alert">{{ error }}</p>
+    </section>
+    <section class="panel" data-testid="bong-agent-files">
+      <div class="heading"><h3>Không gian dự án · Coding Agent</h3><span class="pill">Chỉ đọc</span></div>
+      <p class="muted">Tìm theo tên hoặc đường dẫn tương đối, trong thư mục anh trực tiếp chọn. Tối đa 100 kết quả, 5.000 mục và 8 cấp thư mục; mỗi tệp UTF-8 tối đa 128 KiB. Quyền hết hạn sau 10 phút, không lưu lâu dài.</p>
+      <div class="form">
+        <label>Tìm tệp<input v-model="folderQuery" maxlength="100" :disabled="busy" placeholder="Ví dụ: main.ts hoặc README"></label>
+        <div class="actions"><button class="primary" type="button" :disabled="busy" @click="searchFolder">Chọn thư mục và tìm</button><button v-if="folder" class="secondary" type="button" :disabled="busy" @click="clearFolder">Thu hồi quyền</button></div>
+        <p v-if="folder" class="muted">{{ folder }} · {{ files.length }} tệp {{ truncated?'· Kết quả giới hạn':'' }}</p>
+        <label>Yêu cầu phân tích<textarea v-model="analysisGoal" maxlength="500" rows="2" :disabled="busy"/></label>
+        <div v-for="f in files" :key="f.id" class="item heading"><div style="min-width:0;overflow-wrap:anywhere"><strong>{{ f.relativePath }}</strong><small style="display:block">{{ Math.ceil(f.bytes/1024) }} KiB</small></div><button class="secondary" :disabled="busy||!analysisGoal.trim()" @click="analyzeFile(f.id)">Phân tích</button></div>
+        <p v-if="folder&&!files.length" class="empty">Không có tệp phù hợp.</p>
+        <p v-if="fileError" class="error" role="alert">{{ fileError }}</p>
+        <p v-if="working" class="muted" role="status">{{ working }} <button v-if="controller" class="secondary" type="button" @click="controller?.abort()">Hủy</button></p>
+        <div v-if="analysisText"><strong>Kết quả phân tích (đề xuất, chưa sửa tệp)</strong><pre style="max-height:480px">{{ analysisText }}</pre></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="heading"><h3>BÔNG đang làm gì</h3><span class="pill">{{ companion.phase }}</span></div>
+      <p v-if="working" class="muted">{{ working }}</p>
+      <div v-if="activeStep"><strong>{{ activeStep.goal }}</strong><p class="muted">{{ statusLabel(activeStep.status) }} · {{ activeStep.steps[activeStep.currentStepIndex]?.title ?? 'Kiểm tra kết quả' }}</p></div>
+      <p v-else-if="!working" class="muted">Chưa có bước đang thực hiện.</p>
     </section>
     <section class="panel">
       <div class="heading"><h3>Yêu cầu phê duyệt</h3><span class="pill">{{ pending }} chờ duyệt</span></div>
