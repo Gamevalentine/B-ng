@@ -98,6 +98,8 @@ function ensureMaiChiWorker(): Promise<void> {
       HF_HOME: join(base, 'hf-cache'),
       HUGGINGFACE_HUB_CACHE: join(base, 'hf-cache', 'hub'),
       HF_HUB_OFFLINE: '1',
+      PYTHONUTF8: '1',
+      PYTHONIOENCODING: 'utf-8',
       BONG_MAICHI_PROFILE: maiChiProfile,
       TEMP: temp,
       TMP: temp,

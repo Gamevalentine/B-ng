@@ -6,6 +6,10 @@ import sys
 import threading
 import time
 
+# Electron sends UTF-8 NDJSON; redirected Windows pipes otherwise default to CP1252.
+sys.stdin.reconfigure(encoding="utf-8", errors="strict")
+sys.stdout.reconfigure(encoding="utf-8", errors="strict")
+
 import numpy as np
 import soundfile as sf
 from zerotts import ZeroTTS, normalize_vi_text
