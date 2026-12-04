@@ -19,18 +19,8 @@ def load_model():
     if os.environ.get("BONG_MAICHI_PROFILE") == "native-q8":
         from maichi_native import NativeMaiChi
         return NativeMaiChi(Path(__file__).resolve().parent), "native-q8-cfg1"
-    candidate = Path(__file__).resolve().parent / "model-int8-candidate"
-    try:
-        if os.environ.get("BONG_TTS_FORCE_FP32") != "1":
-            manifest = json.loads((candidate / "bong-int8-validated.json").read_text(encoding="utf-8"))
-            names = {"text_encoder.onnx", "prefix_step.onnx", "local_frame_decode.onnx"}
-            if manifest.get("format") == "bong-int8-v1" and manifest.get("voice") == "maichi" and manifest.get("cfg") == 1.5 and {g["file"] for g in manifest["graphs"]} == names and all((candidate / "onnx" / g["file"]).stat().st_size == g["bytes"] for g in manifest["graphs"]):
-                from maichi_cpu import load_fast_cpu_model
-                model, cached = load_fast_cpu_model(candidate, threads=2)
-                return model, "int8-cpu2-cache"+str(cached)
-    except Exception as exc:
-        print("INT8 fallback: " + type(exc).__name__, file=sys.stderr, flush=True)
-    return ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", local_files_only=True), "fp32"
+    # Quality-first default: original unquantized ZeroTTS Mai Chi C.
+    return ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", local_files_only=True), "fp32-original-cfg15"
 
 model, model_profile = load_model()
 voice_cfg = 1.0 if model_profile == "native-q8-cfg1" else 1.5

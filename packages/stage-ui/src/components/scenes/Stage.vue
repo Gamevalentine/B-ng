@@ -648,6 +648,14 @@ const speechPipeline = createSpeechPipeline<AudioBuffer>({
       })
 
       if (activeSpeechProvider.value === 'bong-zerotts-local' && voice.id === 'vi-VN-maichi' && model === 'zerotts-maichi' && typeof window !== 'undefined') {
+        // The original Mai Chi C must use complete WAV synthesis. The
+        // experimental Q8 engine alone uses the chunked streaming path.
+        let nativeProfile = false
+        try {
+          const response = await fetch('airi-bong-tts://local/v1/audio/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal })
+          nativeProfile = response.ok && (await response.json()).profile === 'native-q8'
+        } catch { signal.throwIfAborted() }
+        if (nativeProfile) {
         const controller = new AbortController()
         const cancel = () => controller.abort()
         const combined = AbortSignal.any([signal, controller.signal])
@@ -664,6 +672,7 @@ const speechPipeline = createSpeechPipeline<AudioBuffer>({
           signal.throwIfAborted()
         }
         await stream.return(undefined).catch(() => {})
+        }
       }
       // Non-streaming providers only: synth via REST. Streaming provider
       // was already early-returned above; it owns its own ws path opened

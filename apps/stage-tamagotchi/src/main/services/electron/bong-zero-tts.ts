@@ -102,8 +102,8 @@ function ensureMaiChiWorker(): Promise<void> {
       TEMP: temp,
       TMP: temp,
       PYTHONPYCACHEPREFIX: join(temp, 'pycache'),
-      OMP_NUM_THREADS: '1',
-      OPENBLAS_NUM_THREADS: '1',
+      OMP_NUM_THREADS: maiChiProfile === 'classic' ? '4' : '1',
+      OPENBLAS_NUM_THREADS: maiChiProfile === 'classic' ? '4' : '1',
     }
     const child = spawn(python, ['-u', worker], {
       env, cwd: base, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,

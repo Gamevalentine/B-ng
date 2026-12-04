@@ -248,7 +248,7 @@ function clearActivityLog() {
       </section>
               <section class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
           <h3 class="font-semibold">Động cơ giọng Mai Chi</h3>
-          <p class="mt-1 text-xs text-neutral-500">Mai Chi C (CFG 1,5) là mặc định. Native Q8 (CFG 1,0) là chế độ thử nghiệm nhanh hơn; chất giọng có thể khác. Lựa chọn chỉ áp dụng trong phiên chạy hiện tại.</p>
+          <p class="mt-1 text-xs text-neutral-500">Mai Chi C gốc (FP32, CFG 1,5) là mặc định, ưu tiên chất lượng tiếng Việt. Native Q8 (CFG 1,0) là chế độ thử nghiệm nhanh hơn; chất giọng có thể khác. Lựa chọn chỉ áp dụng trong phiên chạy hiện tại.</p>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" :disabled="nativeProfileBusy" :class="maiChiProfile === 'classic' ? 'bg-emerald-700 text-white' : 'border'" class="rounded-lg px-3 py-2 text-sm" @click="refreshMaiChiProfile('classic')">Mai Chi C</button>
             <button type="button" :disabled="nativeProfileBusy || !nativeAvailable" :class="maiChiProfile === 'native-q8' ? 'bg-emerald-700 text-white' : 'border'" class="rounded-lg px-3 py-2 text-sm" @click="refreshMaiChiProfile('native-q8')">Native Q8 (thử nghiệm)</button>
