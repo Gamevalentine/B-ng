@@ -1,12 +1,40 @@
 <script setup lang="ts">
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
+import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
+const card = useAiriCardStore()
 const hearing = useHearingStore()
 const speech = useSpeechStore()
+const providers = useProviderStore()
+const configs = useProviderConfigStore()
+const audioSetupBusy = ref(false)
+const audioSetupResult = ref('')
+async function setupVietnameseAudio() {
+  if (audioSetupBusy.value) return
+  audioSetupBusy.value = true
+  audioSetupResult.value = ''
+  try {
+    await providers.initializeProvider('bong-zerotts-local')
+    await providers.forceProviderConfigured('bong-zerotts-local')
+    const saved = await card.updateActiveCardSpeech({ provider: 'bong-zerotts-local', model: 'zerotts-maichi', voice_id: 'vi-VN-maichi' })
+    if (!saved)
+      await speech.selectProviderModel('bong-zerotts-local', 'zerotts-maichi', 'vi-VN-maichi')
+    await providers.initializeProvider('sherpaw-transcription')
+    await configs.patchProviderConfig('sherpaw-transcription', { model: 'zipformer-multilingual', modelLanguageFilter: 'vi' })
+    await providers.forceProviderConfigured('sherpaw-transcription')
+    hearing.activeTranscriptionProvider = 'sherpaw-transcription'
+    hearing.activeTranscriptionModel = 'zipformer-multilingual'
+    audioSetupResult.value = 'Đã chọn Mai Chi và Zipformer tiếng Việt. Micro vẫn tắt nếu chưa được bật.'
+  }
+  catch (error) { audioSetupResult.value = 'Không thể thiết lập: ' + (error instanceof Error ? error.message : String(error)) }
+  finally { audioSetupBusy.value = false }
+}
 const { activeSpeechProvider, activeSpeechVoiceId } = storeToRefs(speech)
 const { activeTranscriptionProvider } = storeToRefs(hearing)
 const supportsMicrophone = ref(false)
@@ -103,6 +131,7 @@ async function checkMicrophonePermission() {
       </p>
     </div>
     <div class="mt-4 flex flex-wrap gap-2">
+      <button type="button" :disabled="audioSetupBusy" class="rounded-lg bg-primary-600 px-3 py-2 text-sm text-white font-medium disabled:opacity-50" @click="setupVietnameseAudio">{{ audioSetupBusy ? 'Đang thiết lập...' : 'Dùng Mai Chi + nhận diện tiếng Việt offline' }}</button>
       <RouterLink
         to="/settings/modules/hearing"
         class="rounded-lg bg-blue-600 px-3 py-2 text-sm text-white font-medium transition-colors hover:bg-blue-700"
@@ -124,6 +153,7 @@ async function checkMicrophonePermission() {
         Chọn giọng đọc
       </RouterLink>
     </div>
+    <p v-if="audioSetupResult" class="mt-2 text-sm" role="status">{{ audioSetupResult }}</p>
     <p v-if="microphoneResult" class="mt-2 text-sm" role="status">
       {{ microphoneResult }}
     </p>

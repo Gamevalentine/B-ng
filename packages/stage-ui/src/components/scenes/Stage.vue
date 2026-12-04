@@ -263,6 +263,34 @@ const presenceBubble = computed<PresenceBubbleState>(() => presenceOverride.valu
 const { activeCard } = storeToRefs(useAiriCardStore())
 const speechStore = useSpeechStore()
 const { ssmlEnabled, activeSpeechProvider, activeSpeechModel, activeSpeechVoice, pitch } = storeToRefs(speechStore)
+
+// Only the desktop's companion window owns model warmup. This loads the
+// local model without speaking, capturing audio, or making a cloud request.
+let maiChiWarmupRequested = false
+async function prewarmMaiChi() {
+  if (maiChiWarmupRequested || activeSpeechProvider.value !== 'bong-zerotts-local')
+    return
+  if (new URLSearchParams(window.location.search).get('synced-leader') !== 'true')
+    return
+  maiChiWarmupRequested = true
+  try {
+    const response = await fetch('airi-bong-tts://local/v1/audio/warmup', { method: 'POST' })
+    if (!response.ok)
+      throw new Error('Local voice warmup unavailable')
+    console.info('[BONG] Mai Chi preloaded')
+  }
+  catch {
+    maiChiWarmupRequested = false
+    console.warn('[BONG] Mai Chi warmup deferred to first speech')
+  }
+}
+onMounted(() => {
+  void prewarmMaiChi()
+})
+watch(activeSpeechProvider, () => {
+  void prewarmMaiChi()
+})
+
 const activeCardId = computed(() => activeCard.value?.name ?? 'default')
 const speechRuntimeStore = useSpeechRuntimeStore()
 const backgroundStore = useBackgroundStore()

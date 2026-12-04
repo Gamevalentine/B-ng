@@ -7,7 +7,7 @@ import process from 'node:process'
 
 import { app, protocol } from 'electron'
 
-import { parseMaiChiRequest, shutdownMaiChiWorker, synthesizeMaiChi } from './bong-zero-tts'
+import { parseMaiChiRequest, shutdownMaiChiWorker, synthesizeMaiChi, warmMaiChiWorker } from './bong-zero-tts'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -101,6 +101,19 @@ export function setupBongPiperTtsProtocol(): void {
   app.once('before-quit', shutdownMaiChiWorker)
   protocol.handle('airi-bong-tts', async (request) => {
     const url = new URL(request.url)
+    if (url.host === 'local' && url.pathname === '/v1/audio/warmup') {
+      if (request.method === 'OPTIONS')
+        return new Response(null, { status: 204, headers: CORS_HEADERS })
+      if (request.method !== 'POST')
+        return new Response('Method not allowed', { status: 405, headers: CORS_HEADERS })
+      try {
+        await warmMaiChiWorker()
+        return new Response(null, { status: 204, headers: CORS_HEADERS })
+      }
+      catch {
+        return new Response('Mai Chi unavailable', { status: 503, headers: CORS_HEADERS })
+      }
+    }
     if (url.host !== 'local' || url.pathname !== '/v1/audio/speech')
       return new Response('Not found', { status: 404, headers: CORS_HEADERS })
     if (request.method === 'OPTIONS')

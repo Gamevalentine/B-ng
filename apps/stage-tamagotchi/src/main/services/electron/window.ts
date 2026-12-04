@@ -19,7 +19,7 @@ import {
 import { onAppBeforeQuit, onAppWindowAllClosed } from '../../libs/bootkit/lifecycle'
 import { resizeWindowByDelta, setWindowAlwaysOnTop } from '../../windows/shared/window'
 
-export function createWindowService(params: { context: ReturnType<typeof createContext>['context'], window: BrowserWindow }) {
+export function createWindowService(params: { context: ReturnType<typeof createContext>['context'], window: BrowserWindow, keepInteractive?: boolean }) {
   function getWindowLifecycleState(reason: ElectronWindowLifecycleState['reason']): ElectronWindowLifecycleState {
     return {
       focused: params.window.isFocused(),
@@ -82,7 +82,10 @@ export function createWindowService(params: { context: ReturnType<typeof createC
 
   defineInvokeHandler(params.context, electron.window.setIgnoreMouseEvents, (opts, options) => {
     if (opts && params.window.webContents.id === options?.raw.ipcMainEvent.sender.id) {
-      params.window.setIgnoreMouseEvents(...opts)
+      if (isWindows && params.keepInteractive)
+        params.window.setIgnoreMouseEvents(false)
+      else
+        params.window.setIgnoreMouseEvents(...opts)
     }
   })
 

@@ -236,7 +236,7 @@ function clearActivityLog() {
   <section class="airi-control-panel">
     <header class="airi-control-header">
       <div>
-        <h2>Trung tâm quyền hạn AIRI</h2>
+        <h2>Trung tâm quyền hạn BÔNG</h2>
         <p>Những thao tác làm thay đổi máy tính phải được anh duyệt trước. AIRI chỉ được chạy đúng hành động hiển thị bên dưới một lần.</p>
       </div>
       <span v-if="pendingApprovalCount" class="airi-count-badge">

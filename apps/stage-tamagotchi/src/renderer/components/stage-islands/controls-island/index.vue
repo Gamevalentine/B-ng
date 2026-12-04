@@ -121,6 +121,8 @@ const { isOutside: isOutsideByCursor } = useElectronMouseInElement(islandElement
 const { isOutside: isOutsideByDom } = useMouseInElement(islandElement)
 const isOutside = computed(() => isOutsideByCursor.value && isOutsideByDom.value)
 const isOutsideAfter2seconds = refDebounced(isOutside, 1500)
+// Windows cursor coordinates can be stale across mixed-DPI screens. Keep the menu open until explicitly toggled.
+const keepMenuOpen = /Windows/i.test(navigator.userAgent)
 
 // A user who works in the menu, in a dialog, or with the keyboard keeps the
 // Island after the cursor leaves the window.
@@ -137,7 +139,7 @@ defineExpose({
 })
 
 watch(isOutsideAfter2seconds, (outside) => {
-  if (outside && expanded.value && !isBlocked.value) {
+  if (!keepMenuOpen && outside && expanded.value && !isBlocked.value) {
     expanded.value = false
   }
 })
@@ -158,7 +160,7 @@ watch([expanded, isBlocked], ([isExpanded, isInteractionBlocked]) => {
 }, { immediate: true })
 
 useIntervalFn(() => {
-  if (expanded.value && isOutside.value && !isBlocked.value) {
+  if (!keepMenuOpen && expanded.value && isOutside.value && !isBlocked.value) {
     expanded.value = false
   }
 }, 1500)

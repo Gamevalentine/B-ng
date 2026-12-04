@@ -149,7 +149,7 @@ export function setupChatWindowManager(params: {
 
   const legacy = createReusableWindow(async () => {
     const window = new BrowserWindow({
-      title: 'Chat',
+      title: 'BÔNG - Trò chuyện',
       width: 600.0,
       height: 800.0,
       show: false,

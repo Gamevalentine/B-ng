@@ -19,6 +19,7 @@ import StepProviderSelection from './step-provider-selection.vue'
 import StepWelcome from './step-welcome.vue'
 
 import { useAnalytics } from '../../../../composables/use-analytics'
+import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 import { useConsciousnessStore } from '../../../../stores/modules/consciousness'
 import { useSpeechStore } from '../../../../stores/modules/speech'
 import { useVisionStore } from '../../../../stores/modules/vision'
@@ -45,6 +46,7 @@ const providersStore = useProviderStore()
 
 const providerStore = useProviderConfigStore()
 const { allChatProvidersMetadata } = storeToRefs(providersStore)
+const cardStore = useAiriCardStore()
 const consciousnessStore = useConsciousnessStore()
 const speechStore = useSpeechStore()
 const visionStore = useVisionStore()
@@ -183,17 +185,28 @@ async function handleSave() {
     visionStore.activeProvider = activeProvider.value
     visionStore.activeModel = activeModel.value
 
-    const geminiConfig = providerStore.getProviderConfig('google-generative-ai')
-    const apiKey = typeof geminiConfig?.apiKey === 'string' ? geminiConfig.apiKey.trim() : ''
-    if (apiKey) {
-      await providersStore.initializeProvider('google-gemini-audio-speech')
-      await providerStore.patchProviderConfig('google-gemini-audio-speech', { apiKey })
-      await providersStore.forceProviderConfigured('google-gemini-audio-speech')
-      await speechStore.selectProviderModel(
-        'google-gemini-audio-speech',
-        'gemini-2.5-flash-preview-tts',
-        'Leda',
-      )
+    if (import.meta.env.RUNTIME_ENVIRONMENT === 'electron') {
+      if (!speechStore.activeSpeechProvider || speechStore.activeSpeechProvider === 'speech-noop') {
+        await providersStore.initializeProvider('bong-zerotts-local')
+        await providersStore.forceProviderConfigured('bong-zerotts-local')
+        const saved = await cardStore.updateActiveCardSpeech({ provider: 'bong-zerotts-local', model: 'zerotts-maichi', voice_id: 'vi-VN-maichi' })
+        if (!saved)
+          await speechStore.selectProviderModel('bong-zerotts-local', 'zerotts-maichi', 'vi-VN-maichi')
+      }
+    }
+    else {
+      const geminiConfig = providerStore.getProviderConfig('google-generative-ai')
+      const apiKey = typeof geminiConfig?.apiKey === 'string' ? geminiConfig.apiKey.trim() : ''
+      if (apiKey) {
+        await providersStore.initializeProvider('google-gemini-audio-speech')
+        await providerStore.patchProviderConfig('google-gemini-audio-speech', { apiKey })
+        await providersStore.forceProviderConfigured('google-gemini-audio-speech')
+        await speechStore.selectProviderModel(
+          'google-gemini-audio-speech',
+          'gemini-2.5-flash-preview-tts',
+          'Leda',
+        )
+      }
     }
   }
 

@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 
 import Alert from '../../../misc/alert.vue'
 
-import { useConsciousnessStore } from '../../../../stores/modules/consciousness'
+import { isChatCatalogModel, useConsciousnessStore } from '../../../../stores/modules/consciousness'
 import { RadioCardManySelect } from '../../../menu'
 
 const props = defineProps<{
@@ -19,6 +19,7 @@ const { t } = useI18n()
 const consciousnessStore = useConsciousnessStore()
 const {
   activeModel,
+  activeProvider,
   modelSearchQuery,
   providerModels,
   isLoadingActiveProviderModels,
@@ -92,7 +93,7 @@ const {
       <Button
 
         class="w-full"
-        :disabled="!activeModel"
+        :disabled="!activeModel || !isChatCatalogModel(activeProvider, activeModel)"
         :loading="isLoadingActiveProviderModels"
         :label="t('settings.dialogs.onboarding.saveAndContinue')"
         @click="props.onNext"

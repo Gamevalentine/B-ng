@@ -26,6 +26,8 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+const isBongDesktop = import.meta.env.RUNTIME_ENVIRONMENT === 'electron'
+const bongLogo = isBongDesktop ? new URL('./bong-logo.webp', document.baseURI).href : ''
 const { t } = useI18n()
 const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
@@ -105,7 +107,7 @@ function handleLocalSetup() {
         :duration="500"
         :class="['mb-1', 'flex', 'justify-center', 'md:mb-4', 'md:pt-8', 'lg:pt-16']"
       >
-        <img :src="onboardingLogo" max-h="50" aspect-square h-auto w-auto select-none object-cover>
+        <img :src="isBongDesktop ? bongLogo : onboardingLogo" :alt="isBongDesktop ? 'BÔNG' : 'AIRI'" max-h="50" aspect-square h-auto w-auto select-none object-cover>
       </div>
       <h2
         v-motion

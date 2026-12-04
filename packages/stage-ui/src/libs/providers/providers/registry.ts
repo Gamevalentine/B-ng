@@ -48,7 +48,7 @@ export type StageProviderId = PortableProviderId | StageOnlyProviderId
 /** Adds portable definitions to the stage-ui registry after the runtime definitions load. */
 export function registerProviders(definitions: readonly ProviderDefinition[]): void {
   for (const definition of definitions) {
-    if (providerRegistry.has(definition.id))
+    if (providerRegistry.has(definition.id) && !import.meta.hot)
       throw new Error(`Provider definition "${definition.id}" is registered more than once.`)
 
     providerRegistry.set(definition.id, definition)

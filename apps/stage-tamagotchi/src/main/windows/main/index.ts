@@ -78,9 +78,11 @@ export async function setupMainWindow(params: {
   const mainWindowConfig = getConfig().windows?.find(w => w.title === 'AIRI' && w.tag === 'main')
 
   const window = new BrowserWindow({
-    title: 'AIRI',
-    width: mainWindowConfig?.width ?? 450.0,
-    height: mainWindowConfig?.height ?? 600.0,
+    title: 'BÔNG',
+    width: Math.max(320, mainWindowConfig?.width ?? 450.0),
+    height: Math.max(340, mainWindowConfig?.height ?? 600.0),
+    minWidth: 320,
+    minHeight: 340,
     x: mainWindowConfig?.x,
     y: mainWindowConfig?.y,
     show: false,
@@ -136,7 +138,7 @@ export async function setupMainWindow(params: {
   })
 
   // NOTICE: in development mode, open devtools by default
-  if (is.dev || env.MAIN_APP_DEBUG || env.APP_DEBUG) {
+  if ((is.dev && env.BONG_DEV_NO_AUTO_DEVTOOLS !== 'true') || env.MAIN_APP_DEBUG || env.APP_DEBUG) {
     try {
       window.webContents.openDevTools({ mode: 'detach' })
     }

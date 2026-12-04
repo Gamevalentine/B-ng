@@ -1,3 +1,4 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { env } from 'node:process'
 
@@ -22,6 +23,40 @@ import { defineConfig } from 'electron-vite'
 const stageUIAssetsRoot = resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src', 'assets'))
 const sharedCacheDir = resolve(join(import.meta.dirname, '..', '..', '.cache'))
 const sherpawModels = [paraformerBilingualZhEn, zipformerMultilingual, xAsrBilingualZhEnInt8]
+
+function bongSourceAliases() {
+  if (env.BONG_DEV_SOURCE_LINKS !== 'true')
+    return []
+  const packagesRoot = resolve(import.meta.dirname, '..', '..', 'packages')
+  const aliases: { find: RegExp, replacement: string }[] = []
+  for (const folder of readdirSync(packagesRoot, { withFileTypes: true })) {
+    if (!folder.isDirectory())
+      continue
+    const packageRoot = join(packagesRoot, folder.name)
+    const manifestPath = join(packageRoot, 'package.json')
+    if (!existsSync(manifestPath))
+      continue
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    if (typeof manifest.name !== 'string' || !manifest.name.startsWith('@proj-airi/'))
+      continue
+    if (['@proj-airi/stage-ui', '@proj-airi/stage-pages', '@proj-airi/stage-shared'].includes(manifest.name))
+      continue
+    const exports = typeof manifest.exports === 'string' ? { '.': manifest.exports } : manifest.exports
+    if (!exports || typeof exports !== 'object')
+      continue
+    for (const [key, target] of Object.entries(exports)) {
+      if (typeof target !== 'string' || !target.startsWith('./src/'))
+        continue
+      const specifier = manifest.name + (key === '.' ? '' : key.slice(1))
+      if (!/^[a-zA-Z0-9@/_.\-*]+$/.test(specifier))
+        continue
+      const absolute = resolve(packageRoot, target).replaceAll('\\', '/')
+      const pattern = specifier.replaceAll('.', '[.]').replaceAll('*', '(.*)')
+      aliases.push({ find: new RegExp('^' + pattern + '$'), replacement: absolute.replace('*', '$1') })
+    }
+  }
+  return aliases.sort((a, b) => Number(a.find.source.includes('(.*)')) - Number(b.find.source.includes('(.*)')) || b.find.source.length - a.find.source.length)
+}
 
 export default defineConfig({
   main: {
@@ -154,18 +189,19 @@ export default defineConfig({
     },
 
     resolve: {
-      alias: {
-        '@proj-airi/server-sdk': resolve(join(import.meta.dirname, '..', '..', 'packages', 'server-sdk', 'src')),
-        '@proj-airi/i18n': resolve(join(import.meta.dirname, '..', '..', 'packages', 'i18n', 'src')),
+      alias: [
+        ...bongSourceAliases(),
+        { find: '@proj-airi/server-sdk', replacement: resolve(join(import.meta.dirname, '..', '..', 'packages', 'server-sdk', 'src')) },
+        { find: '@proj-airi/i18n', replacement: resolve(join(import.meta.dirname, '..', '..', 'packages', 'i18n', 'src')) },
         // NOTICE: the @proj-airi/stage-ui alias resolves to a directory; rolldown
         // concatenates sub-paths without a file extension, so bare .ts files at the
         // stores/ root (e.g. mcp-tool-bridge.ts) are not found.  Add explicit aliases
         // for each such file that the renderer imports from @proj-airi/stage-ui.
-        '@proj-airi/stage-ui/stores/mcp-tool-bridge': resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src', 'stores', 'mcp-tool-bridge.ts')),
-        '@proj-airi/stage-ui': resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src')),
-        '@proj-airi/stage-pages': resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-pages', 'src')),
-        '@proj-airi/stage-shared': resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-shared', 'src')),
-      },
+        { find: '@proj-airi/stage-ui/stores/mcp-tool-bridge', replacement: resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src', 'stores', 'mcp-tool-bridge.ts')) },
+        { find: '@proj-airi/stage-ui', replacement: resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src')) },
+        { find: '@proj-airi/stage-pages', replacement: resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-pages', 'src')) },
+        { find: '@proj-airi/stage-shared', replacement: resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-shared', 'src')) },
+      ],
     },
 
     server: {

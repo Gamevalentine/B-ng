@@ -1007,7 +1007,7 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
             [
               `Em đang làm mục tiêu: ${workflow.goal}.`,
               `Tới bước "${step.title}" thì em cần anh cho phép trước vì bước này sẽ thay đổi trạng thái trên máy.`,
-              'Nói ngắn gọn và bảo anh có thể xem chính xác hành động trong Trung tâm quyền hạn AIRI.',
+              'Nói ngắn gọn và bảo anh có thể xem chính xác hành động trong Trung tâm quyền hạn BÔNG.',
             ].join('\n'),
             {
               expectsReply: false,

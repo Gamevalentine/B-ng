@@ -67,10 +67,10 @@ function ensureMaiChiWorker(): Promise<void> {
     let isReady = false
     const timer = setTimeout(() => {
       if (!isReady) {
-        rejectReady(new Error('ZeroTTS quá thời gian nạp mô hình (90 giây).'))
+        rejectReady(new Error('ZeroTTS quá thời gian nạp mô hình (180 giây).'))
         stopWorker('Mai Chi khởi tạo quá lâu.')
       }
-    }, 90_000)
+    }, 180_000)
     child.stderr.on('data', () => {}) // Drain logs but never record private spoken text.
     createInterface({ input: child.stdout }).on('line', (line) => {
       let data: { type?: string, id?: number, ok?: boolean, elapsedMs?: number, audioBase64?: string, error?: string }
@@ -107,6 +107,10 @@ function ensureMaiChiWorker(): Promise<void> {
     child.once('exit', code => failed(new Error(`ZeroTTS worker exited: ${code}`)))
   })
   return bootPromise
+}
+
+export async function warmMaiChiWorker(): Promise<void> {
+  await ensureMaiChiWorker()
 }
 
 export function parseMaiChiRequest(value: unknown): string {

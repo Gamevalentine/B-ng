@@ -377,7 +377,7 @@ export function setupFloatingChatWindow(params: {
   async function createWindow() {
     const saved = params.getBounds()
     const target = new BrowserWindow({
-      title: 'Chat',
+      title: 'BÔNG - Trò chuyện',
       width: saved.width,
       height: saved.height,
       show: false,

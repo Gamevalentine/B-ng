@@ -8,6 +8,12 @@ import { computed, watch } from 'vue'
 import { useProviderStore } from '../providers/provider'
 import { useConsciousnessSettingsStore } from './consciousness-settings'
 
+export function isChatCatalogModel(provider: string, modelId: string): boolean {
+  if (provider !== 'google-generative-ai')
+    return true
+  return !/(?:^|[-_/])(?:tts|speech|audio|live|embedding|embeddings|imagen|veo|image|aqa)(?:$|[-_/])/i.test(modelId)
+}
+
 export const useConsciousnessStore = defineStore('consciousness', () => {
   const providersStore = useProviderStore()
   const settingsStore = useConsciousnessSettingsStore()
@@ -30,7 +36,7 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
   })
 
   const providerModels = computed(() => {
-    return providersStore.getModelsForProvider(activeProvider.value)
+    return providersStore.getModelsForProvider(activeProvider.value).filter(model => isChatCatalogModel(activeProvider.value, model.id))
   })
 
   const isLoadingActiveProviderModels = computed(() => {
@@ -106,7 +112,7 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
 
   async function getModelsForProvider(provider: string) {
     if (providersStore.supportsModelListing(provider)) {
-      return providersStore.getModelsForProvider(provider)
+      return providersStore.getModelsForProvider(provider).filter(model => isChatCatalogModel(provider, model.id))
     }
 
     return []
