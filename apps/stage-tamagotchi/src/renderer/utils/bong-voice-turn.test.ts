@@ -1,0 +1,19 @@
+import { describe, expect, it } from 'vitest'
+import { decideVoiceTurn, isLikelyBongEcho } from './bong-voice-turn'
+
+const defaults = { enabled: true, speaking: true, thinking: false, suppressed: false, natural: true, canStop: true, explicitStop: false, recentSpeech: ['Em đang giải thích về lịch học ngày mai.'] }
+describe('BÔNG conversational turn gate', () => {
+  it('keeps listening without a wake word in a quiet turn', () => expect(decideVoiceTurn('Hôm nay thế nào?', { ...defaults, speaking: false })).toEqual({ action: 'send', text: 'Hôm nay thế nào?' }))
+  it('allows an interruption with a follow-up', () => expect(decideVoiceTurn('Khoan đã, anh muốn hỏi chuyện khác', defaults)).toEqual({ action: 'interrupt', text: 'Khoan đã, anh muốn hỏi chuyện khác' }))
+  it('stops without sending a standalone cue', () => expect(decideVoiceTurn('Từ từ đã', defaults)).toEqual({ action: 'stop' }))
+  it('rejects an echo with different accents', () => expect(isLikelyBongEcho('giai thich ve lich hoc ngay mai', defaults.recentSpeech)).toBe(true))
+  it('rejects echo even if it contains a stop cue', () => expect(decideVoiceTurn('Bông ơi dừng lại', { ...defaults, explicitStop: true, recentSpeech: ['Anh có thể nói Bông ơi dừng lại'] })).toEqual({ action: 'ignore' }))
+  it('rejects ambient speech during output', () => expect(decideVoiceTurn('Trời hôm nay đẹp quá', defaults)).toEqual({ action: 'ignore' }))
+  it('does not guess when playback reference is unavailable', () => expect(decideVoiceTurn('Khoan đã anh hỏi tiếp', { ...defaults, recentSpeech: [] })).toEqual({ action: 'ignore' }))
+  it('preserves the existing explicit stop command', () => expect(decideVoiceTurn('Bông ơi dừng lại', { ...defaults, natural: false, explicitStop: true })).toEqual({ action: 'stop' }))
+  it('allows a follow-up while Gemini is thinking', () => expect(decideVoiceTurn('Anh muốn hỏi thêm', { ...defaults, speaking: false, thinking: true })).toEqual({ action: 'interrupt', text: 'Anh muốn hỏi thêm' }))
+  it('blocks if echo cancellation is unavailable', () => expect(decideVoiceTurn('Khoan đã anh hỏi thêm', { ...defaults, canStop: false })).toEqual({ action: 'ignore' }))
+  it('blocks if microphone is disabled', () => expect(decideVoiceTurn('Khoan đã anh hỏi thêm', { ...defaults, enabled: false })).toEqual({ action: 'ignore' }))
+  it('blocks during speaker cooldown', () => expect(decideVoiceTurn('Khoan đã anh hỏi thêm', { ...defaults, suppressed: true })).toEqual({ action: 'ignore' }))
+  it('preserves queued quiet turns outside opt-in mode', () => expect(decideVoiceTurn('Anh hỏi thêm', { ...defaults, speaking: false, thinking: true, natural: false })).toEqual({ action: 'send', text: 'Anh hỏi thêm' }))
+})

@@ -19,6 +19,12 @@ export const useSpeechOutputControlStore = defineStore('speech-output-control', 
     window: typeof window === 'undefined' ? undefined : window,
   })
   const latestStopRequest = ref<SpeechOutputStopRequest>()
+  // Ephemeral reference for echo filtering; never persisted or sent to the AI.
+  const recentSpokenText = ref<string[]>([])
+  function noteSpokenText(text: string) {
+    if (text?.trim()) recentSpokenText.value = [...recentSpokenText.value.slice(-2), text.slice(0, 1200)]
+  }
+  function clearSpokenText() { recentSpokenText.value = [] }
   const { data: incomingStopRequest, post: broadcastStopRequest } = useBroadcastChannel<SpeechOutputStopRequest, SpeechOutputStopRequest>({
     name: 'airi-speech-output-control',
   })
@@ -71,6 +77,9 @@ export const useSpeechOutputControlStore = defineStore('speech-output-control', 
 
   return {
     latestStopRequest,
+    recentSpokenText,
+    noteSpokenText,
+    clearSpokenText,
     speechMuted,
     requestStopSpeaking,
     setSpeechMuted,

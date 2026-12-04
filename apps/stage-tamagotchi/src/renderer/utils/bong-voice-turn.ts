@@ -1,0 +1,46 @@
+export type VoiceTurnDecision = { action: 'ignore' | 'stop' } | { action: 'send' | 'interrupt', text: string }
+
+function normalize(text: string) {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+}
+
+export function isLikelyBongEcho(text: string, recent: readonly string[]) {
+  const input = normalize(text)
+  if (!input) return true
+  const words = input.split(' ')
+  return recent.some((line) => {
+    const spoken = normalize(line)
+    if (!spoken) return false
+    if ((' ' + spoken + ' ').includes(' ' + input + ' ')) return true
+    const reference = new Set(spoken.split(' '))
+    return words.length >= 3 && words.filter(word => reference.has(word)).length / words.length >= 0.8
+  })
+}
+
+export function decideVoiceTurn(text: string, options: {
+  enabled: boolean
+  speaking: boolean
+  thinking: boolean
+  suppressed: boolean
+  natural: boolean
+  canStop: boolean
+  explicitStop: boolean
+  recentSpeech: readonly string[]
+}): VoiceTurnDecision {
+  const clean = text.trim()
+  const normalized = normalize(clean)
+  if (!options.enabled || !normalized || options.suppressed) return { action: 'ignore' }
+  // A stop command must not be triggered by the assistant reading its own words.
+  if (options.speaking && isLikelyBongEcho(clean, options.recentSpeech)) return { action: 'ignore' }
+  if (options.canStop && options.explicitStop) return { action: 'stop' }
+  if (!options.speaking && (!options.thinking || !options.natural || !options.canStop)) return { action: 'send', text: clean }
+  if (!options.natural || !options.canStop) return { action: 'ignore' }
+  if (!options.speaking) return { action: 'interrupt', text: clean }
+  // Only conventional interruption phrases in this experimental mode.
+  // Arbitrary ambient speech is not automatically treated as the user's voice.
+  const cue = /^(?:(?:bong|em)\s+oi\s+)?(?:khoan(?: da| nao)?|cho(?: anh)? mot chut|tu tu(?: da)?|dung(?: lai| noi)?|ngung noi|de anh noi)(?:\s|$)/
+  if (!cue.test(normalized) || !options.recentSpeech.length) return { action: 'ignore' }
+  const remainder = normalized.replace(cue, '').trim()
+  if (!remainder || /^(di|nhe|em|nha|thoi)$/.test(remainder)) return { action: 'stop' }
+  return { action: 'interrupt', text: clean }
+}

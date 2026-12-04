@@ -421,6 +421,7 @@ const lipSyncNode = ref<AudioNode>()
 
 const maiChiStreams = new WeakMap<AudioBuffer, { stream: AsyncGenerator<AudioBuffer>, cancel: () => void }>()
 async function playFunction(item: Parameters<Parameters<typeof createPlaybackManager<AudioBuffer>>[0]['play']>[0], signal: AbortSignal): Promise<void> {
+  speechOutputControlStore.noteSpokenText(item.text ?? '')
   const entry = maiChiStreams.get(item.audio)
   if (!entry) return playSingleBuffer(item, signal)
   const { stream, cancel } = entry
@@ -985,6 +986,7 @@ chatHookCleanups.push(onBeforeMessageComposed(async (_message, context) => {
   playbackManager.stopAll('new-message')
   resetAssistantSpeechSurface('new-message')
   currentReplyText = ''
+  speechOutputControlStore.clearSpokenText()
   explicitReplyEmotion = false
   showCompanionEmotion('neutral', 0)
 

@@ -28,6 +28,7 @@ const proactiveCompanion = useProactiveCompanionStore()
 const notebook = useCharacterNotebookStore()
 const memory = usePersonalMemoryStore()
 const bargeEnabled = useLocalStorage('bong/voice-stop-enabled', false)
+const conversationMode = useLocalStorage('bong/conversation-mode', false)
 const maiChiProfile = shallowRef<'classic' | 'native-q8'>('classic')
 const nativeAvailable = shallowRef(false)
 const nativeProfileBusy = shallowRef(false)
@@ -240,7 +241,9 @@ function clearActivityLog() {
         <button type="button" class="mt-3 rounded-lg border px-3 py-2 text-sm" @click="openBongSettings({ route: '/settings/reminders' })">Lịch nhắc việc</button>
         <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="bargeEnabled" type="checkbox"> Ngắt lời bằng giọng nói (thử nghiệm)</label>
         <p class="text-xs text-neutral-500">Bật microphone và nhận diện offline, dùng tai nghe. Khi BÔNG nói, gọi “Bông ơi, dừng lại”. Không tự bật micro.</p>
-        <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="memory.enabled" type="checkbox"> Cho phép ghi nhớ hội thoại</label>
+                  <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="conversationMode" type="checkbox"> Hội thoại tự nhiên (thử nghiệm)</label>
+          <p class="text-xs text-neutral-500">Dùng tai nghe, microphone bật và nhận diện offline có khử tiếng vọng. Nói “Khoan đã, anh muốn hỏi…” để ngắt lời và nói tiếp. BÔNG không tự bật microphone. Chưa nhận dạng danh tính người nói.</p>
+          <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="memory.enabled" type="checkbox"> Cho phép ghi nhớ hội thoại</label>
         <p class="mt-1 text-xs text-neutral-500">Trí nhớ lưu trên máy; thông tin phù hợp có thể được gửi làm ngữ cảnh cho AI đã kết nối. Anh có thể xem và xóa từng mục.</p>
       </section>
               <section class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">

@@ -48,6 +48,7 @@ import { useControlsIslandStore } from '../stores/controls-island'
 import { useStageWindowLifecycleStore } from '../stores/stage-window-lifecycle'
 import { useCharacterNotebookStore } from '@proj-airi/stage-ui/stores/character'
 import { parseBongReminder } from '../utils/bong-reminder-phrase'
+import { decideVoiceTurn } from '../utils/bong-voice-turn'
 import { isBongStopPhrase } from '../utils/bong-stop-phrase'
 import { normalizeBongWakePhrase } from '../utils/bong-transcript'
 import { resolveFadeOnHoverInteraction } from '../utils/fade-on-hover'
@@ -388,6 +389,9 @@ const chatSession = useChatSessionStore()
 const speechOutput = useSpeechOutputControlStore()
 const notebook = useCharacterNotebookStore()
 const bargeEnabled = useLocalStorage('bong/voice-stop-enabled', false)
+const conversationMode = useLocalStorage('bong/conversation-mode', false)
+let voiceTurnBusy = false
+let lastVoiceFinal = { text: '', at: 0 }
 let reminderTimer: ReturnType<typeof setInterval> | undefined
 function checkLocalReminders() {
   const now = Date.now()
@@ -407,7 +411,7 @@ async function interruptBong() {
 }
 const streamingTranscriptionUnavailable = ref(false)
 const shouldUseStreamInput = computed(() => supportsStreamInput.value && !!stream.value && !streamingTranscriptionUnavailable.value)
-const canVoiceStop = computed(() => bargeEnabled.value && enabled.value && shouldUseStreamInput.value && ['sherpaw-transcription','bong-zipformer-vi-local'].includes(activeTranscriptionProvider.value ?? '') && stream.value?.getAudioTracks().some(t => t.getSettings().echoCancellation === true))
+const canVoiceStop = computed(() => (bargeEnabled.value || conversationMode.value) && enabled.value && shouldUseStreamInput.value && ['sherpaw-transcription','bong-zipformer-vi-local'].includes(activeTranscriptionProvider.value ?? '') && stream.value?.getAudioTracks().some(t => t.getSettings().echoCancellation === true))
 const voiceTranscriptBuffer = createTranscriptBuffer({
   // Recorder fallback only: reduce the wait after the final ASR fragment.
   flushDelayMs: 500,
@@ -642,24 +646,40 @@ async function sendVoiceInputTextToChat(text: string) {
 }
 
 /** Sends completed streaming-ASR sentences to captions and chat. */
-function handleStreamingSentenceEnd(delta: string) {
-  if (canVoiceStop.value && isBongStopPhrase(delta)) {
-    if (nowSpeaking.value || chatStore.sending) void interruptBong().catch(error => reportVoiceInputFailure('interrupt', error))
-    return
-  }
-  if (nowSpeaking.value || isVoiceInputSuppressed())
-    return
-
+async function handleStreamingSentenceEnd(delta: string) {
   const finalText = normalizeBongWakePhrase(delta)
-  if (!finalText || !finalText.trim())
-    return
-
-  const sourceId = currentHearingInputSourceId()
-  replaceHearingInput(finalText)
-  scheduleHearingInputClear(sourceId)
-  activeHearingInputSourceId = undefined
-  postSpeakerCaption(finalText, 'replace')
-  void sendVoiceInputTextToChat(finalText)
+  const decision = decideVoiceTurn(finalText, {
+    enabled: enabled.value,
+    speaking: nowSpeaking.value,
+    thinking: chatStore.sending,
+    suppressed: isVoiceInputSuppressed(),
+    natural: conversationMode.value,
+    canStop: !!canVoiceStop.value,
+    explicitStop: isBongStopPhrase(finalText),
+    recentSpeech: speechOutput.recentSpokenText,
+  })
+  if (decision.action === 'ignore' || voiceTurnBusy) return
+  const now = Date.now()
+  if (finalText === lastVoiceFinal.text && now - lastVoiceFinal.at < 1000) return
+  lastVoiceFinal = { text: finalText, at: now }
+  const session = chatSession.activeSessionId
+  voiceTurnBusy = true
+  try {
+    if (decision.action === 'stop' || decision.action === 'interrupt') {
+      await interruptBong()
+      if (decision.action === 'stop') return
+    }
+    if (!("text" in decision) || !enabled.value || session !== chatSession.activeSessionId) return
+    const sourceId = currentHearingInputSourceId()
+    replaceHearingInput(decision.text)
+    scheduleHearingInputClear(sourceId)
+    activeHearingInputSourceId = undefined
+    postSpeakerCaption(decision.text, 'replace')
+    // Do not hold the turn gate for the whole Gemini request; another
+    // recognized utterance can interrupt that request while it is thinking.
+    void sendVoiceInputTextToChat(decision.text)
+  } catch (error) { reportVoiceInputFailure('voice turn', error) }
+  finally { voiceTurnBusy = false }
 }
 
 /** Replaces the caption with the provider's current volatile transcript. */
