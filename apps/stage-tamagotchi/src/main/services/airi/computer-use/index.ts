@@ -1,5 +1,7 @@
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
 
+import process from 'node:process'
+
 import { join, sep } from 'node:path'
 
 import { binaryPath } from '@auv-js/cli/binary'
@@ -22,7 +24,8 @@ export function setupComputerUse(context: ReturnType<typeof createContext>['cont
       runtime = createComputerUseRuntime({
         // Native executables cannot run inside Electron's archive.
         binaryPath: app.isPackaged ? executable.replace(`${sep}app.asar${sep}`, `${sep}app.asar.unpacked${sep}`) : executable,
-        storeRoot: join(app.getPath('userData'), 'computer-use'),
+        // Keep captures/artifacts off C: on this Windows installation.
+        storeRoot: process.platform === 'win32' ? 'E:\\BONG_DATA\\computer-use' : join(app.getPath('userData'), 'computer-use'),
       })
     }
     return runtime

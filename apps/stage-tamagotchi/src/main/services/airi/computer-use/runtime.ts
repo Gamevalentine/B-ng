@@ -16,11 +16,19 @@ import { startAuv } from '@auv-js/sdk/node'
 
 import * as v from 'valibot'
 
+import { describeWindowsComputerUseAction, runWindowsComputerUse, supportsWindowsComputerUse, windowsActionRequiresApproval } from './windows-bridge'
+
 const execFileAsync = promisify(execFile)
 const inputSchema = v.object({ argv: v.pipe(v.array(v.pipe(v.string(), v.maxLength(16384), v.check(value => !value.includes('\0')))), v.minLength(2), v.maxLength(128)) })
 
 /** Owns one private daemon and serializes desktop operations across renderer windows. */
-export function createComputerUseRuntime(options: { binaryPath: string, storeRoot: string }) {
+export function createComputerUseRuntime(options: {
+  binaryPath: string
+  storeRoot: string
+  /** Main-process approval dialog; injectable for side-effect-free tests. */
+  confirmWindowsAction?: (description: string, argv: readonly string[]) => Promise<boolean>
+  runWindowsAction?: typeof runWindowsComputerUse
+}) {
   let daemon: AuvDaemon | undefined
   let socketDirectory: string | undefined
   let disposed = false
@@ -91,6 +99,50 @@ export function createComputerUseRuntime(options: { binaryPath: string, storeRoo
     const managedFlags = ['--store-root', '--endpoint', '--device', '--device-id', '--run', '--config', '--profile', '--discovery-file', '--pairing-store']
     if (argv.some(arg => managedFlags.some(flag => arg === flag || arg.startsWith(`${flag}=`))))
       throw new Error('Computer use routing and storage are managed by AIRI.')
+
+    // The bundled AUV desktop window/display APIs are macOS-only. Use the
+    // guarded Windows read-only backend instead of falsely claiming success.
+    if (process.platform === 'win32' && supportsWindowsComputerUse(argv)) {
+      if (windowsActionRequiresApproval(argv)) {
+        return enqueue(async () => {
+          // Validate the command before showing the OS dialog. Renderer-supplied
+          // flags (including legacy approved:true) are never sufficient.
+          const description = describeWindowsComputerUseAction(argv)
+          let authorized = false
+          try {
+            if (options.confirmWindowsAction) {
+              authorized = await options.confirmWindowsAction(description, [...argv])
+            }
+            else {
+              const { dialog } = await import('electron')
+              const answer = await dialog.showMessageBox({
+                type: 'warning',
+                title: 'BÔNG - Xác nhận thao tác trên Windows',
+                message: 'BÔNG yêu cầu quyền thực hiện đúng một thao tác',
+                detail: `${description}\n\nChỉ đồng ý nếu đây là lệnh anh mong muốn. Từ chối sẽ không thực hiện.`,
+                buttons: ['Cho phép một lần', 'Từ chối'],
+                defaultId: 1,
+                cancelId: 1,
+                noLink: true,
+              })
+              authorized = answer.response === 0
+            }
+          }
+          catch {
+            // Failure to display confirmation must never authorize an action.
+            authorized = false
+          }
+          if (!authorized) {
+            return { argv, exitCode: 1, output: { status: 'failed', failure: { code: 'approval_denied', message: 'Windows user did not authorize this exact desktop action.' } }, stderr: '' }
+          }
+          return (options.runWindowsAction ?? runWindowsComputerUse)(argv, { storeRoot: options.storeRoot, approved: true })
+        })
+      }
+      return enqueue(() => (options.runWindowsAction ?? runWindowsComputerUse)(argv, { storeRoot: options.storeRoot }))
+    }
+    if (process.platform === 'win32' && argv[1] !== '--help' && argv[1] !== '-h' && argv[1] !== 'help') {
+      return { argv, exitCode: 1, output: { status: 'failed', failure: { code: 'unsupported_windows_command', message: 'This desktop operation is not yet implemented for Windows. No action was performed.' } }, stderr: '' }
+    }
 
     return enqueue(async () => {
       const active = await connect()

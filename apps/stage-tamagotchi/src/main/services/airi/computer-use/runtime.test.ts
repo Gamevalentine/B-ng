@@ -16,7 +16,7 @@ describe('computer use runtime', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'airi-cu-test-'))
     await mkdir(join(directory, 'store'))
-    runtime = createComputerUseRuntime({ binaryPath: binaryPath(), storeRoot: join(directory, 'store') })
+    runtime = createComputerUseRuntime({ binaryPath: binaryPath(), storeRoot: join(directory, 'store'), confirmWindowsAction: async () => false })
   })
   afterEach(async () => {
     await runtime.dispose()
@@ -59,6 +59,18 @@ describe('computer use runtime', () => {
     await rejected
     await expect(runtime.run({ argv: ['invoke', '--help'] })).rejects.toThrow('stopped')
   })
+
+  it.runIf(process.platform === 'win32')('routes read-only desktop inspection to the Windows backend', async () => {
+    const displays = await runtime.run({ argv: ['invoke', 'display.list'] })
+    expect(displays.exitCode).toBe(0)
+    expect(displays.output).toMatchObject({ status: 'completed' })
+    const windows = await runtime.run({ argv: ['invoke', 'window.list'] })
+    expect(windows.exitCode).toBe(0)
+    expect(windows.output).toMatchObject({ status: 'completed' })
+    const unsafe = await runtime.run({ argv: ['invoke', 'input.clickPoint', '100', '100', '777', 'BONG QA Scratch'] })
+    expect(unsafe.exitCode).not.toBe(0)
+    expect(unsafe.output).toMatchObject({ failure: { code: 'approval_denied' } })
+  }, 25000)
 
   it.runIf(process.env.AIRI_COMPUTER_USE_LIVE === '1')('runs the bundled CLI through a private daemon and preserves failures', async () => {
     const help = await runtime.run({ argv: ['invoke', '--help'] })
