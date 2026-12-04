@@ -11,7 +11,23 @@ import soundfile as sf
 from zerotts import ZeroTTS, normalize_vi_text
 from zerotts.chunking import chunk_text, clean_segment_punctuation, normalize_punctuation
 
-model = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", local_files_only=True)
+# Only select a locally verified INT8 model. Keep Mai Chi C and FP32 recovery.
+from pathlib import Path
+import os
+
+def load_model():
+    candidate = Path(__file__).resolve().parent / "model-int8-candidate"
+    try:
+        if os.environ.get("BONG_TTS_FORCE_FP32") != "1":
+            manifest = json.loads((candidate / "bong-int8-validated.json").read_text(encoding="utf-8"))
+            names = {"text_encoder.onnx", "prefix_step.onnx", "local_frame_decode.onnx"}
+            if manifest.get("format") == "bong-int8-v1" and manifest.get("voice") == "maichi" and manifest.get("cfg") == 1.5 and {g["file"] for g in manifest["graphs"]} == names and all((candidate / "onnx" / g["file"]).stat().st_size == g["bytes"] for g in manifest["graphs"]):
+                return ZeroTTS.from_pretrained(str(candidate), local_files_only=True, intra_op_num_threads=4, codec_intra_op_num_threads=2), "int8"
+    except Exception as exc:
+        print("INT8 fallback: " + type(exc).__name__, file=sys.stderr, flush=True)
+    return ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", local_files_only=True), "fp32"
+
+model, model_profile = load_model()
 pending = queue.Queue()
 events = {}
 lock = threading.Lock()
@@ -42,7 +58,7 @@ def encode(audio):
     return base64.b64encode(data.getvalue()).decode("ascii")
 
 threading.Thread(target=read_commands, daemon=True).start()
-print(json.dumps({"type": "ready", "voice": "maichi"}), flush=True)
+print(json.dumps({"type": "ready", "voice": "maichi", "profile": model_profile}), flush=True)
 while True:
     item = pending.get()
     if item is None:
