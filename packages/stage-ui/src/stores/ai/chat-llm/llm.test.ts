@@ -26,6 +26,31 @@ const {
   }]),
 }))
 
+// This suite tests the stage-ui LLM wrapper and tool-resolution policy.
+// Core-agent owns HTTP streaming; adapt its boundary rather than accidentally
+// contacting the old example.com URL through an obsolete xsai mock.
+vi.mock('@proj-airi/core-agent', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@proj-airi/core-agent')>()
+  return {
+    ...original,
+    streamFrom: async (input: {
+      builtinToolsResolver: () => Promise<unknown[]>
+      options?: { onStreamEvent?: (event: unknown) => void | Promise<void> }
+    }) => {
+      const tools = await input.builtinToolsResolver()
+      const stream = streamTextMock({
+        tools,
+        onEvent: async (event: { type?: string }) => {
+          if (event.type === 'tool-call.done')
+            await input.options?.onStreamEvent?.({ type: 'tool-call' })
+        },
+      })
+      await stream.steps
+      await input.options?.onStreamEvent?.({ type: 'finish' })
+    },
+  }
+})
+
 vi.mock('@xsai/model', () => ({
   listModels: vi.fn(),
 }))

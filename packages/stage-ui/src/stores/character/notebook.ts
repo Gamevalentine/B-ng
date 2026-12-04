@@ -866,7 +866,7 @@ export const useCharacterNotebookStore = defineStore('character-notebook', () =>
   function resolveApproval(approvalId: string, decision: 'approved' | 'rejected') {
     const approval = approvals.value.find(item => item.id === approvalId)
     if (!approval || approval.status !== 'pending')
-      return approval
+      return approval ? { id: approval.id, status: approval.status } : undefined
 
     const now = Date.now()
     approval.status = decision
@@ -895,7 +895,8 @@ export const useCharacterNotebookStore = defineStore('character-notebook', () =>
       })
     }
 
-    return approval
+    // Return only structured-clone-safe data through the synchronized action.
+    return { id: approval.id, status: approval.status }
   }
 
   function markApprovalExecuting(approvalId: string, now = Date.now()) {
@@ -1149,5 +1150,8 @@ export const useCharacterNotebookStore = defineStore('character-notebook', () =>
 }, {
   synced: {
     state: true,
+    // Approval decisions originate in the Settings follower window.
+    // Execute them in the elected leader so its automation queue sees them.
+    actions: ['resolveApproval'],
   },
 })
