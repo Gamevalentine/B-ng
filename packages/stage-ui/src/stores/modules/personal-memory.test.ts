@@ -105,4 +105,13 @@ describe('personal memory store', () => {
     expect(store.contextFor('Tích góp')).not.toContain('Địa điểm du lịch biển')
   })
 
+  it('learns explicit future-facing work feedback', () => {
+    const store = usePersonalMemoryStore()
+    expect(store.learnFromUserMessage('Lần sau hãy kiểm tra kết quả trước khi báo xong.')).toBe(1)
+    expect(store.contextFor('kiểm tra kết quả')).toContain('Lần sau hãy kiểm tra kết quả trước khi báo xong')
+    expect(store.learnFromUserMessage('Lần sau hãy lưu API key abc.')).toBe(0)
+    store.enabled = false
+    expect(store.learnFromUserMessage('Lần sau đừng viết dài dòng.')).toBe(0)
+  })
+
 })

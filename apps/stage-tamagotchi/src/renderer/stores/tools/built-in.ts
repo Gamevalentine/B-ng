@@ -47,6 +47,7 @@ const companionDefaultToolReferences = [
 export const computerUseToolReferences = [
   { name: 'computer_use' },
   { name: 'computer_use_read_image' },
+  { name: 'bong_agent_read_file' },
 ] satisfies ChatToolReference[]
 
 export const widgetToolReferences = [

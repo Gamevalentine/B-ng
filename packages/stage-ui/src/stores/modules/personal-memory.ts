@@ -224,6 +224,20 @@ export const usePersonalMemoryStore = defineStore('personal-memory', () => {
     }
 
     for (const sentence of candidates) {
+
+      // Explicit future-facing feedback from the user, never model/tool output.
+      const feedback = sentence.match(/^(?:(?:Bông|Em)(?:\s+ơi)?[,\s]+)?Lần sau\s+(?:em\s+)?(?:hãy|nên|đừng|không được)\s+(.{2,180})$/iu)
+      if (feedback && isSafeToRemember(sentence)) {
+        remember({
+          kind: 'explicit',
+          key: 'user-work-feedback-' + normalizeKeyPart(sentence),
+          value: sentence,
+          confidence: 1,
+          source: 'user-explicit',
+        })
+        continue
+      }
+
       let match = sentence.match(/(?:hãy\s+)?nhớ(?:\s+rằng|\s+là|\s+giúp\s+(?:tôi|anh|mình)|:)?\s+(.{2,})$/iu)
       if (match?.[1]) {
         remember({

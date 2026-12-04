@@ -42,7 +42,7 @@ describe('useTamagotchiBuiltinToolsStore', async () => {
     expect(toolsStore.tools.find(tool => tool.id === 'tamagotchi:get_weather')?.defaultActive).toBe(true)
     expect(toolsStore.tools.find(tool => tool.id === 'tamagotchi:image_journal')?.defaultActive).toBe(false)
     expect(toolsStore.tools.find(tool => tool.id === 'tamagotchi:stage_widgets')?.defaultActive).toBe(false)
-    expect(toolsStore.tools.filter(tool => tool.requiresExplicitSelection).map(tool => tool.function.name)).toEqual(['computer_use', 'computer_use_read_image'])
+    expect(toolsStore.tools.filter(tool => tool.requiresExplicitSelection).map(tool => tool.function.name)).toEqual(['bong_agent_read_file', 'computer_use', 'computer_use_read_image'])
     expect(toolsStore.getToolsByNames('get_weather')[0]?.function.name).toBe('get_weather')
   })
 })
