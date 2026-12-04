@@ -1,4 +1,4 @@
-name: BONG Mai Chi Windows runtime
+name: BONG Windows preview pipeline
 
 on:
   push:
@@ -7,6 +7,10 @@ on:
       - 'tools/bong-runtime/**'
       - '.github/workflows/bong-maichi-runtime.yml'
   workflow_dispatch:
+
+concurrency:
+  group: bong-windows-preview
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -66,5 +70,78 @@ jobs:
         with:
           name: BONG-MaiChi-Windows-runtime
           path: runtime-dist/worker-maichi/
+          if-no-files-found: error
+          retention-days: 7
+
+  installer:
+    needs: runtime
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      VITE_ENABLE_POSTHOG: 'false'
+      BONG_BUNDLE_RUNTIME: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: BONG-MaiChi-Windows-runtime
+          path: runtime-dist/worker-maichi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.24.0'
+          run_install: false
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build workspace packages
+        run: pnpm run build:packages
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: '4.7.1'
+          use-dotnet: true
+          include-templates: true
+      - name: Export Godot stage
+        working-directory: engines/stage-tamagotchi-godot
+        shell: bash
+        run: |
+          mkdir -p out/win
+          godot --headless --export-release "Windows Desktop" out/win/godot-stage.exe
+          test -s out/win/godot-stage.exe
+      - name: Build BONG with offline Vietnamese ASR
+        shell: pwsh
+        run: |
+          pnpm -F @proj-airi/stage-tamagotchi build
+          if ($LASTEXITCODE -ne 0) { throw 'Electron build failed' }
+          $assets = 'apps/stage-tamagotchi/out/renderer/assets'
+          $data = @(Get-ChildItem $assets -Filter 'preload-*.data' -File)
+          $metadata = @(Get-ChildItem $assets -Filter 'preload.js-*.metadata' -File)
+          if (!$data.Count -or !$metadata.Count) { throw 'Bundled Sherpaw model missing' }
+          pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build --windows --x64 --publish=never
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+      - name: Verify packaged voice payload and installer
+        shell: pwsh
+        run: |
+          $dist = 'apps/stage-tamagotchi/dist'
+          $root = Join-Path $dist 'win-unpacked'
+          $runtime = Join-Path $root 'resources/bong-runtime/maichi'
+          foreach ($file in @('worker-maichi.exe','model/config.json','model/onnx/prefix_step.onnx','model/voices/maichi/voice.npz')) {
+            if (!(Test-Path (Join-Path $runtime $file))) { throw "Missing packaged runtime: $file" }
+          }
+          if (!(Test-Path (Join-Path $root 'BONG.exe'))) { throw 'BONG executable missing' }
+          $setup = @(Get-ChildItem $dist -Filter 'BONG-*-windows-x64-setup.exe' -File)
+          if ($setup.Count -ne 1) { throw 'Expected exactly one installer' }
+          Get-FileHash $setup[0].FullName -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BONG-Windows-x64-PREVIEW
+          path: apps/stage-tamagotchi/dist/BONG-*-windows-x64-setup.exe
           if-no-files-found: error
           retention-days: 7
