@@ -1,0 +1,164 @@
+name: BONG restored original Windows
+
+on:
+  push:
+    branches: [bong/restored-windows-20261205]
+    paths:
+      - 'tools/bong-runtime/**'
+      - '.github/workflows/bong-restored-windows.yml'
+      - 'tests/**'
+      - 'apps/stage-tamagotchi/**'
+      - 'packages/**'
+  workflow_dispatch:
+
+concurrency:
+  group: bong-restored-windows
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  source-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check tests/bong-packaged-startup.mjs
+      - run: node --experimental-strip-types --test tests/maichi-worker.test.mjs
+  runtime:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install inference and freeze tools
+        run: python -m pip install zerotts==0.1.5 pyinstaller==6.16.0
+      - name: Package worker and pinned public model
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --name worker-maichi --collect-all zerotts --collect-all onnxruntime --collect-all soundfile --distpath runtime-dist tools/bong-runtime/worker-maichi.py
+          if ($LASTEXITCODE -ne 0) { throw 'Worker freeze failed' }
+          $env:BONG_MAICHI_MODEL_DIR = Join-Path $PWD 'runtime-dist/worker-maichi/model'
+          python -c "import os; from huggingface_hub import snapshot_download; snapshot_download('zeroweight-ai/ZeroTTS', revision='c2bfbd67dc648cac455077333f7cf5c18a2e3bb4', local_dir=os.environ['BONG_MAICHI_MODEL_DIR'], allow_patterns=['config.json','tokenizer.json','*.npy','onnx/**','voices/index.json','voices/maichi/**','README.md','LICENSE*'])"
+          if ($LASTEXITCODE -ne 0) { throw 'Model download failed' }
+          $cache = Join-Path $env:BONG_MAICHI_MODEL_DIR '.cache'
+          if (Test-Path $cache) { Remove-Item $cache -Recurse -Force }
+      - name: Verify frozen executable generates actual offline Vietnamese WAV
+        shell: pwsh
+        run: |
+          $env:BONG_MAICHI_MODEL_DIR = Join-Path $PWD 'runtime-dist/worker-maichi/model'
+          $env:HF_HUB_OFFLINE = '1'
+          @'
+          import base64, io, json, os, pathlib, subprocess, wave
+          import numpy as np
+          exe = pathlib.Path('runtime-dist/worker-maichi/worker-maichi.exe').resolve()
+          inputs = ''.join(json.dumps({'id': i, 'text': text}, ensure_ascii=True) + '\n' for i,text in enumerate(['Chào anh, em là Bông.', 'Hôm nay anh có khỏe không?'],1))
+          p = subprocess.run([str(exe)], input=inputs, capture_output=True, encoding='utf-8', timeout=180, env=os.environ.copy())
+          assert p.returncode == 0, p.stderr[-2000:]
+          events = []
+          for line in p.stdout.splitlines():
+              try: events.append(json.loads(line))
+              except ValueError: pass
+          assert any(e.get('type') == 'ready' for e in events)
+          for i in (1,2):
+              e = next(e for e in events if e.get('type') == 'result' and e.get('id') == i)
+              assert e['ok'], e
+              with wave.open(io.BytesIO(base64.b64decode(e['audioBase64']))) as w:
+                  duration = w.getnframes()/w.getframerate()
+                  assert 0.2 < duration < 30 and w.getsampwidth() == 2
+                  samples = np.frombuffer(w.readframes(w.getnframes()),dtype='<i2')
+                  assert np.max(np.abs(samples.astype(np.int32))) > 100
+              print(f'Mai Chi request {i}: {duration:.2f}s WAV; inference {e["elapsedMs"]}ms')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Offline audio smoke test failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BONG-MaiChi-Windows-runtime
+          path: runtime-dist/worker-maichi/
+          if-no-files-found: error
+          retention-days: 7
+
+  installer:
+    needs: [runtime, source-tests]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      VITE_ENABLE_POSTHOG: 'false'
+      BONG_BUNDLE_RUNTIME: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: BONG-MaiChi-Windows-runtime
+          path: runtime-dist/worker-maichi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.24.0'
+          run_install: false
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build workspace packages
+        run: pnpm run build:packages
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: '4.7.1'
+          use-dotnet: true
+          include-templates: true
+      - name: Export Godot stage
+        working-directory: engines/stage-tamagotchi-godot
+        shell: bash
+        run: |
+          mkdir -p out/win
+          godot --headless --export-release "Windows Desktop" out/win/godot-stage.exe
+          test -s out/win/godot-stage.exe
+      - name: Build BONG with offline Vietnamese ASR
+        shell: pwsh
+        run: |
+          pnpm -F @proj-airi/stage-tamagotchi build
+          if ($LASTEXITCODE -ne 0) { throw 'Electron build failed' }
+          $assets = 'apps/stage-tamagotchi/out/renderer/assets'
+          $data = @(Get-ChildItem $assets -Filter 'preload-*.data' -File)
+          $metadata = @(Get-ChildItem $assets -Filter 'preload.js-*.metadata' -File)
+          if (!$data.Count -or !$metadata.Count) { throw 'Bundled Sherpaw model missing' }
+          pnpm -F @proj-airi/stage-tamagotchi exec electron-builder build --windows --x64 --publish=never
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+      - name: Verify packaged voice payload and installer
+        shell: pwsh
+        run: |
+          $dist = 'apps/stage-tamagotchi/dist'
+          $root = Join-Path $dist 'win-unpacked'
+          $runtime = Join-Path $root 'resources/bong-runtime/maichi'
+          foreach ($file in @('worker-maichi.exe','model/config.json','model/onnx/prefix_step.onnx','model/voices/maichi/voice.npz')) {
+            if (!(Test-Path (Join-Path $runtime $file))) { throw "Missing packaged runtime: $file" }
+          }
+          if (!(Test-Path (Join-Path $root 'BONG.exe'))) { throw 'BONG executable missing' }
+          $setup = @(Get-ChildItem $dist -Filter 'BONG-*-windows-x64-setup.exe' -File)
+          if ($setup.Count -ne 1) { throw 'Expected exactly one installer' }
+          Get-FileHash $setup[0].FullName -Algorithm SHA256 | Format-List
+      - name: Test packaged Windows startup and controls on a fresh profile
+        run: node tests/bong-packaged-startup.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BONG-Windows-x64-RESTORED
+          path: apps/stage-tamagotchi/dist/BONG-*-windows-x64-setup.exe
+          if-no-files-found: error
+          retention-days: 7
