@@ -1141,7 +1141,7 @@ pages:
     helpinfo:
       title: Lần đầu tới đây?
       description: >
-        {chat} AIRI cần ít nhất một nhà cung cấp để suy nghĩ và hoạt động đúng cách. Có thể coi nó như bộ não của nhân vật AIRI trong hệ thống.
+        {chat} BÔNG cần một nhà cung cấp AI để trò chuyện. Chọn Google Gemini hoặc nhà cung cấp phù hợp.
     explained:
       chat: 'Nhà cung cấp mô hình tạo văn bản. Ví dụ: OpenRouter, OpenAI, Ollama.'
       Speech: 'Nhà cung cấp mô hình giọng nói (text-to-speech). Ví dụ: ElevenLabs, Azure Speech.'
@@ -1149,6 +1149,9 @@ pages:
         Nhà cung cấp mô hình chuyển giọng nói thành văn bản. Ví dụ: Whisper.cpp, OpenAI, Azure Speech
     description: LLMs, nhà cung cấp giọng nói, v.v.
     provider:
+      google-generative-ai:
+        title: Google Gemini
+        description: "Mô hình AI trò chuyện của Google"
       apple-speech-transcription:
         title: Apple Giọng nói
         description: Nhận diện giọng nói trên thiết bị với macOS 26 trở lên. Không yêu cầu khóa API.

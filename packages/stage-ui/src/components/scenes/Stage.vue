@@ -642,7 +642,7 @@ const speechPipeline = createSpeechPipeline<AudioBuffer>({
   // ZeroTTS Mai Chi needs longer phrases than short low-latency chunks.
   segmenter: (tokens, meta) => createTtsSegmentStream(tokens, meta,
     activeSpeechProvider.value === 'bong-zerotts-local'
-      ? { boost: 0, minimumWords: 12, maximumWords: 36 }
+      ? { boost: 1, minimumWords: 8, maximumWords: 28 }
       : undefined),
 })
 

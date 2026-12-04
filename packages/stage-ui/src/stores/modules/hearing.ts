@@ -1015,7 +1015,7 @@ export const useHearingSpeechInputPipeline = defineStore('modules:hearing:speech
     const vad = useVAD(vadWorkletUrl, {
       // Use a shorter end-of-speech pause only for the local Sherpaw provider.
       // Preserve more leading audio for short Vietnamese wake words without delaying the end.
-      ...(providerId === 'sherpaw-transcription' ? { minSilenceDurationMs: 700, speechPadMs: 520 } : {}),
+      ...(['sherpaw-transcription', 'bong-zipformer-vi-local'].includes(providerId) ? { minSilenceDurationMs: 700, speechPadMs: 520 } : {}),
       onSpeechStart: () => {
         const segment: VadSpeechSegment = { audioChunks: [] }
         isListeningToUtterance.value = true

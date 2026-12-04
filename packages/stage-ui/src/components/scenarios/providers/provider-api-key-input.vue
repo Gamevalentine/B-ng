@@ -11,7 +11,7 @@ const props = defineProps<{
   description?: string
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const modelValue = defineModel<string>({ required: false, default: '' })
 
@@ -19,7 +19,7 @@ const computedDescription = computed(() => {
   if (props.description)
     return props.description
   if (props.providerName)
-    return `API Key for ${props.providerName}`
+    return locale.value.startsWith('vi') ? `Khóa API của ${props.providerName}` : `API Key for ${props.providerName}`
   return t('settings.pages.providers.catalog.edit.config.common.fields.field.api-key.description')
 })
 </script>

@@ -39,6 +39,8 @@ export const providerBongViAsr=defineProvider({
   id:BONG_VI_ASR_ID,
   name:'BÔNG Zipformer Việt 30M (offline)',
   description:'Nhận diện tiếng Việt trên CPU, trả kết quả sau mỗi câu. Chỉ dùng phi thương mại.',
+  nameLocalize: () => 'BÔNG Zipformer Việt 30M (offline)',
+  descriptionLocalize: () => 'Nhận diện tiếng Việt trên CPU, sử dụng phi thương mại.',
   tasks:['speech-to-text','automatic-speech-recognition','asr','stt','streaming-transcription'],
   requiresCredentials:false,
   isAvailableBy:isBongViAsrAvailable,

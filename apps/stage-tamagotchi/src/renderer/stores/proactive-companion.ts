@@ -15,6 +15,8 @@ import { useVisionInference } from '@proj-airi/stage-ui/composables/vision/use-v
 import { useLLM } from '@proj-airi/stage-ui/stores/ai/chat-llm/llm'
 import { useCharacterNotebookStore, useCharacterOrchestratorStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
+import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
+import { useSpeechOutputControlStore } from '@proj-airi/stage-ui/stores/speech-output-control'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useLocalStorage } from '@vueuse/core'
@@ -402,6 +404,8 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
   const orchestrator = useCharacterOrchestratorStore()
   const notebookStore = useCharacterNotebookStore()
   const llmStore = useLLM()
+  const speechStore = useSpeechStore()
+  const outputControl = useSpeechOutputControlStore()
   const consciousnessStore = useConsciousnessStore()
   const { activeProvider: activeConsciousnessProvider, activeModel: activeConsciousnessModel } = storeToRefs(consciousnessStore)
   const workflowReviewCooldown = useLocalStorage('bong/workflow-review/cooldown/v1', {
@@ -429,8 +433,11 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
 
   async function setVisible(nextVisible: boolean, focus = false) {
     try {
+      const waking = nextVisible && !visible.value
       await setWindowVisible({ visible: nextVisible, focus })
       visible.value = nextVisible
+      if (waking && speechStore.activeSpeechProvider === 'bong-zerotts-local' && !outputControl.speechMuted)
+        void fetch('airi-bong-tts://local/v1/audio/warmup', { method: 'POST' }).catch(() => {})
     }
     catch (error) {
       console.warn('[ProactiveCompanion] Failed to change window visibility:', error)
@@ -657,6 +664,10 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
     scheduleWakeAfterSleep()
     await new Promise(resolve => setTimeout(resolve, announce ? 2_500 : 0))
     await setVisible(false)
+    if (!visible.value && phase.value === 'sleeping') {
+      // Never cancel an in-flight request merely to save memory.
+      void fetch('airi-bong-tts://local/v1/audio/release-idle', { method: 'POST' }).catch(() => {})
+    }
   }
 
   async function wakeAndCheckIn(reason: 'returned' | 'scheduled' | 'long-work') {

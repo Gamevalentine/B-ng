@@ -643,7 +643,10 @@ async function sendVoiceInputTextToChat(text: string) {
 
 /** Sends completed streaming-ASR sentences to captions and chat. */
 function handleStreamingSentenceEnd(delta: string) {
-  if (canVoiceStop.value && isBongStopPhrase(delta)) { void interruptBong().catch(error => reportVoiceInputFailure('interrupt', error)); return }
+  if (canVoiceStop.value && isBongStopPhrase(delta)) {
+    if (nowSpeaking.value || chatStore.sending) void interruptBong().catch(error => reportVoiceInputFailure('interrupt', error))
+    return
+  }
   if (nowSpeaking.value || isVoiceInputSuppressed())
     return
 

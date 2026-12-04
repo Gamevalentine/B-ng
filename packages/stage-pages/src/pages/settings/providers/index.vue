@@ -218,6 +218,9 @@ const providerBlocks = computed(() => {
       </div>
     </div>
 
+    <button v-if="activeTabId === 'chat' && allChatProvidersMetadata.some(p => p.id === 'google-generative-ai')" type="button" class="bong-gemini-shortcut flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-left dark:border-emerald-900 dark:bg-emerald-950" @click="router.push('/settings/providers/chat/google-generative-ai')">
+      <span><strong>Google Gemini</strong><span class="block text-sm text-neutral-500">Kết nối AI cho BÔNG</span></span><span>→</span>
+    </button>
     <!-- Tabs Container -->
     <div class="flex flex-row flex-wrap gap-2 pb-2">
       <button

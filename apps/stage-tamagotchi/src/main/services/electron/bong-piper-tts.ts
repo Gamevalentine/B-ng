@@ -8,7 +8,7 @@ import process from 'node:process'
 import { app, protocol } from 'electron'
 
 import { bongViAsrAvailable, recognizeBongVi, shutdownBongViAsr } from './bong-vi-asr'
-import { parseMaiChiRequest, shutdownMaiChiWorker, synthesizeMaiChi, warmMaiChiWorker } from './bong-zero-tts'
+import { parseMaiChiRequest, releaseIdleMaiChiWorker, shutdownMaiChiWorker, synthesizeMaiChi, warmMaiChiWorker } from './bong-zero-tts'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -138,6 +138,14 @@ export function setupBongPiperTtsProtocol(): void {
       } catch {
         return new Response('Vietnamese recognition failed', { status: 503, headers: CORS_HEADERS })
       }
+    }
+    if (url.host === 'local' && url.pathname === '/v1/audio/release-idle') {
+      const origin = request.headers.get('Origin')
+      if (origin && origin !== 'null' && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))
+        return new Response('Forbidden', { status: 403 })
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS })
+      if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: CORS_HEADERS })
+      return new Response(null, { status: releaseIdleMaiChiWorker() ? 204 : 409, headers: CORS_HEADERS })
     }
     if (url.host === 'local' && url.pathname === '/v1/audio/warmup') {
       if (request.method === 'OPTIONS')
