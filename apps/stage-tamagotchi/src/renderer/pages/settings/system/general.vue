@@ -28,6 +28,30 @@ const proactiveCompanion = useProactiveCompanionStore()
 const notebook = useCharacterNotebookStore()
 const memory = usePersonalMemoryStore()
 const bargeEnabled = useLocalStorage('bong/voice-stop-enabled', false)
+const maiChiProfile = shallowRef<'classic' | 'native-q8'>('classic')
+const nativeAvailable = shallowRef(false)
+const nativeProfileBusy = shallowRef(false)
+async function refreshMaiChiProfile(profile?: 'classic' | 'native-q8') {
+  if (nativeProfileBusy.value) return
+  nativeProfileBusy.value = true
+  try {
+    const response = await fetch('airi-bong-tts://local/v1/audio/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profile ? { profile } : {}) })
+    const state = await response.json()
+    maiChiProfile.value = state.profile
+    nativeAvailable.value = !!state.nativeAvailable
+    if (!response.ok) { toast.error('Giọng đang hoạt động hoặc chưa cài Native. Hãy thử khi BÔNG ngừng nói.'); return }
+    if (profile) {
+      const warm = await fetch('airi-bong-tts://local/v1/audio/warmup', { method: 'POST' })
+      if (!warm.ok) {
+        await fetch('airi-bong-tts://local/v1/audio/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile: 'classic' }) })
+        maiChiProfile.value = 'classic'
+        toast.error('Không nạp được Native, đã chọn lại Mai Chi C.')
+      } else toast.success(profile === 'native-q8' ? 'Mai Chi Native Q8 đã sẵn sàng' : 'Mai Chi C đã sẵn sàng')
+    }
+  } catch { toast.error('Không kết nối được dịch vụ giọng nói.') }
+  finally { nativeProfileBusy.value = false }
+}
+onMounted(() => { void refreshMaiChiProfile() })
 const openBongSettings = useElectronEventaInvoke(electronOpenSettings)
 const { enabled: proactiveEnabled, observationEnabled, mode: proactiveMode } = storeToRefs(proactiveCompanion)
 const approvalQueue = computed(() => notebook.approvals
@@ -219,7 +243,17 @@ function clearActivityLog() {
         <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="memory.enabled" type="checkbox"> Cho phép ghi nhớ hội thoại</label>
         <p class="mt-1 text-xs text-neutral-500">Trí nhớ lưu trên máy; thông tin phù hợp có thể được gửi làm ngữ cảnh cho AI đã kết nối. Anh có thể xem và xóa từng mục.</p>
       </section>
-      <BongAudioSetup />
+              <section class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
+          <h3 class="font-semibold">Động cơ giọng Mai Chi</h3>
+          <p class="mt-1 text-xs text-neutral-500">Mai Chi C (CFG 1,5) là mặc định. Native Q8 (CFG 1,0) là chế độ thử nghiệm nhanh hơn; chất giọng có thể khác. Lựa chọn chỉ áp dụng trong phiên chạy hiện tại.</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" :disabled="nativeProfileBusy" :class="maiChiProfile === 'classic' ? 'bg-emerald-700 text-white' : 'border'" class="rounded-lg px-3 py-2 text-sm" @click="refreshMaiChiProfile('classic')">Mai Chi C</button>
+            <button type="button" :disabled="nativeProfileBusy || !nativeAvailable" :class="maiChiProfile === 'native-q8' ? 'bg-emerald-700 text-white' : 'border'" class="rounded-lg px-3 py-2 text-sm" @click="refreshMaiChiProfile('native-q8')">Native Q8 (thử nghiệm)</button>
+          </div>
+          <p v-if="nativeProfileBusy" class="mt-2 text-xs">Đang kiểm tra hoặc nạp mô hình...</p>
+          <p v-else-if="!nativeAvailable" class="mt-2 text-xs text-neutral-500">Chưa có trọng số và runtime Native trên máy này.</p>
+        </section>
+        <BongAudioSetup />
       <FieldCheckbox
         v-model="proactiveEnabled"
         label="BÔNG chủ động"

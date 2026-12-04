@@ -16,6 +16,9 @@ from pathlib import Path
 import os
 
 def load_model():
+    if os.environ.get("BONG_MAICHI_PROFILE") == "native-q8":
+        from maichi_native import NativeMaiChi
+        return NativeMaiChi(Path(__file__).resolve().parent), "native-q8-cfg1"
     candidate = Path(__file__).resolve().parent / "model-int8-candidate"
     try:
         if os.environ.get("BONG_TTS_FORCE_FP32") != "1":
@@ -30,6 +33,7 @@ def load_model():
     return ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", local_files_only=True), "fp32"
 
 model, model_profile = load_model()
+voice_cfg = 1.0 if model_profile == "native-q8-cfg1" else 1.5
 pending = queue.Queue()
 events = {}
 lock = threading.Lock()
@@ -83,18 +87,22 @@ while True:
             for segment in segments:
                 if cancelled.is_set():
                     raise InterruptedError()
-                for audio in model.synthesize_stream(segment, voice="maichi", cfg_scale=1.5, first_chunk_frames=4, max_chunk_frames=16):
-                    if cancelled.is_set():
-                        raise InterruptedError()
-                    if audio.size:
-                        print(json.dumps({"type": "chunk", "id": job_id, "audioBase64": encode(audio)}), flush=True)
+                stream = model.synthesize_stream(segment, voice="maichi", cfg_scale=voice_cfg, first_chunk_frames=4, max_chunk_frames=16)
+                try:
+                    for audio in stream:
+                        if cancelled.is_set():
+                            raise InterruptedError()
+                        if audio.size:
+                            print(json.dumps({"type": "chunk", "id": job_id, "audioBase64": encode(audio)}), flush=True)
+                finally:
+                    stream.close()
             result = {"type": "result", "id": job_id, "ok": True}
         else:
             parts = []
             for segment in segments:
                 if cancelled.is_set():
                     raise InterruptedError()
-                parts.append(model.synthesize(segment, voice="maichi", cfg_scale=1.5).reshape(-1))
+                parts.append(model.synthesize(segment, voice="maichi", cfg_scale=voice_cfg).reshape(-1))
             if cancelled.is_set():
                 raise InterruptedError()
             result = {"type": "result", "id": job_id, "ok": True, "audioBase64": encode(np.concatenate(parts))}

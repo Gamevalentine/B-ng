@@ -11,6 +11,7 @@ let processHandle: ChildProcessWithoutNullStreams | undefined
 let bootPromise: Promise<void> | undefined
 let sequence = 0
 let workerReady = false
+let maiChiProfile: 'classic' | 'native-q8' = 'classic'
 const jobs = new Map<number, Pending>()
 // Small, short-lived cache: exact matches only, no disk writes.
 const recentAudio = new Map<string, { wav: Uint8Array, expires: number }>()
@@ -53,6 +54,21 @@ function stopWorker(reason: string) {
   rejectJobs(new Error(reason))
 }
 
+export function getMaiChiProfile() {
+  const base = baseDirectory()
+  const nativeAvailable = ['bong-stream-probe.exe', 'zerotts-q8_0.gguf', 'maichi.bin', 'libc++.dll', 'libunwind.dll'].every(file => existsSync(join(base, 'native-q8', file))) && existsSync(join(base, 'maichi_native.py')) && existsSync(join(base, 'model-int8-candidate', 'config.json'))
+  return { profile: maiChiProfile, nativeAvailable, ready: workerReady }
+}
+
+export function setMaiChiProfile(profile: unknown): boolean {
+  if (profile !== 'classic' && profile !== 'native-q8') return false
+  if (profile === maiChiProfile) return true
+  if (profile === 'native-q8' && !getMaiChiProfile().nativeAvailable) return false
+  if (!releaseIdleMaiChiWorker()) return false
+  maiChiProfile = profile
+  return true
+}
+
 export function releaseIdleMaiChiWorker(): boolean {
   if (jobs.size || (processHandle && !workerReady)) return false
   clearRecentAudio()
@@ -82,6 +98,7 @@ function ensureMaiChiWorker(): Promise<void> {
       HF_HOME: join(base, 'hf-cache'),
       HUGGINGFACE_HUB_CACHE: join(base, 'hf-cache', 'hub'),
       HF_HUB_OFFLINE: '1',
+      BONG_MAICHI_PROFILE: maiChiProfile,
       TEMP: temp,
       TMP: temp,
       PYTHONPYCACHEPREFIX: join(temp, 'pycache'),
@@ -101,7 +118,7 @@ function ensureMaiChiWorker(): Promise<void> {
     }, 180_000)
     child.stderr.on('data', () => {}) // Drain logs but never record private spoken text.
     createInterface({ input: child.stdout }).on('line', (line) => {
-      let data: { type?: string, id?: number, ok?: boolean, elapsedMs?: number, audioBase64?: string, error?: string }
+      let data: { type?: string, id?: number, ok?: boolean, elapsedMs?: number, audioBase64?: string, error?: string, profile?: string }
       try { data = JSON.parse(line) }
       catch { return }
       if (processHandle !== child) return

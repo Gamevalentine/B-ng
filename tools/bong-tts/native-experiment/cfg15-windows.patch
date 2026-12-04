@@ -1,0 +1,84 @@
+diff --git a/cpp/include/zerotts.h b/cpp/include/zerotts.h
+index 035bbc2..3902f0f 100644
+--- a/cpp/include/zerotts.h
++++ b/cpp/include/zerotts.h
+@@ -99,6 +99,8 @@ int zerotts_frame(struct zerotts_context * ctx,
+ // Advance the global transformer by one frame, making the next hidden state
+ // current. `frame_index` is t (0-based); the token's RoPE position is
+ // n_voice_queries + 1 + t. Returns 0 on success.
++int zerotts_frame_cfg(struct zerotts_context * conditional, struct zerotts_context * unconditional, float cfg, bool forbid_eoa, const struct zerotts_sampling * sp, float ctrl_u, const float * audio_u, int32_t * out_codes, int * out_is_eoa);
++
+ int zerotts_advance(struct zerotts_context * ctx, const int32_t * codes, int frame_index);
+ 
+ // Cumulative wall time in ms spent inside each stage since the last reset ΓÇö
+diff --git a/cpp/src/zerotts.cpp b/cpp/src/zerotts.cpp
+index ffd4955..d5a63f0 100644
+--- a/cpp/src/zerotts.cpp
++++ b/cpp/src/zerotts.cpp
+@@ -470,7 +470,7 @@ zerotts_context * zerotts_init_from_file(const char * path, int n_threads) {
+ // fmemopen is POSIX-only; MSVC has no equivalent, and the native drivers
+ // (zerotts-bench / zerotts-quality) load from a path, not a buffer. This entry
+ // point exists solely for the Emscripten build, so it is compiled out on MSVC.
+-#if !defined(_MSC_VER)
++#if !defined(_WIN32)
+ zerotts_context * zerotts_init_from_buffer(const void * data, size_t size, int n_threads) {
+     // gguf has no parse-from-memory entry point, so the buffer is handed to it
+     // through an in-memory FILE. The browser build always takes this path: the
+@@ -963,6 +963,57 @@ static int zt_frame_impl(zerotts_context * m, bool forbid_eoa, const zerotts_sam
+     return 0;
+ }
+ 
++int zerotts_frame_cfg(zerotts_context * m, zerotts_context * u, float cfg, bool forbid_eoa, const zerotts_sampling * sp,
++                         float ctrl_u, const float * audio_u,
++                         int32_t * out_codes, int * out_is_eoa) {
++    if (!m || !u || !sp || !audio_u || !out_codes || !out_is_eoa || cfg <= 1.0f) return -1;
++    const zerotts_hparams & hp = m->hp;
++    const double t0 = now_ms();
++
++    // depth 0 -> the control channel, restricted to {<slot>, <eoa>}.
++    float ctrl[2] = { 0.0f, 0.0f };
++    if (!zt_local_step(m, 0, m->h.data(), nullptr, 0, ctrl)) return -1;
++    float uctrl[2];
++    if (!zt_local_step(u, 0, u->h.data(), nullptr, 0, uctrl)) return -1;
++    if (forbid_eoa) ctrl[1] = -INFINITY;
++    // Only two candidates exist, so top-k is clamped to 2 and top-p is a no-op.
++    const int32_t picked = zt_sample(ctrl, 2, ctrl_u, sp->text_temperature,
++                                     std::min(std::max(sp->text_topk, 1), 2), 1.0f);
++    *out_is_eoa = (picked == 1) ? 1 : 0;
++
++    // depths 1..K -> the codebooks. Depth 1's input is always <slot>: the audio
++    // channels do not see the sampled control token (see _local_generate's
++    // docstring and LocalFrameDecodeONNX.forward, which agree on this).
++    std::vector<float> logits(hp.codebook_size), uncond(hp.codebook_size);
++    ggml_tensor * utable = u->text_embed;
++    ggml_tensor * table = m->text_embed;
++    int32_t       id    = SLOT_ID;
++    for (int cbk = 0; cbk < hp.num_codebooks; cbk++) {
++        if (!zt_local_step(m, cbk + 1, nullptr, table, id, logits.data())) return -1;
++
++        if (!zt_local_step(u, cbk + 1, nullptr, utable, id, uncond.data())) return -1;
++        for (int k = 0; k < hp.codebook_size; k++) logits[k] = uncond[k] + cfg * (logits[k] - uncond[k]);
++        uint8_t * seen_c = m->seen.data() + (size_t) cbk * hp.codebook_size;
++        zt_apply_repetition_penalty(logits.data(), hp.codebook_size, seen_c,
++                                    sp->audio_repetition_penalty);
++        const int32_t code = zt_sample(logits.data(), hp.codebook_size, audio_u[cbk],
++                                       sp->audio_temperature, sp->audio_topk,
++                                       sp->audio_topp);
++        const int32_t fed = code;
++        seen_c[fed] = 1;
++        out_codes[cbk] = code;
++
++        table = m->audio_embed[cbk];
++        utable = u->audio_embed[cbk];
++        id    = fed;
++    }
++
++    m->t_frame += now_ms() - t0;
++    m->n_frames++;
++    return 0;
++}
++
++
+ int zerotts_frame(zerotts_context * m, bool forbid_eoa, const zerotts_sampling * sp,
+                   float ctrl_u, const float * audio_u,
+                   int32_t * out_codes, int * out_is_eoa) {

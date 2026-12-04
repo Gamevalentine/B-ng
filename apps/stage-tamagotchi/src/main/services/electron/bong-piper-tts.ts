@@ -8,7 +8,7 @@ import process from 'node:process'
 import { app, protocol } from 'electron'
 
 import { bongViAsrAvailable, recognizeBongVi, shutdownBongViAsr } from './bong-vi-asr'
-import { parseMaiChiRequest, releaseIdleMaiChiWorker, shutdownMaiChiWorker, streamMaiChi, synthesizeMaiChi, warmMaiChiWorker } from './bong-zero-tts'
+import { getMaiChiProfile, setMaiChiProfile, parseMaiChiRequest, releaseIdleMaiChiWorker, shutdownMaiChiWorker, streamMaiChi, synthesizeMaiChi, warmMaiChiWorker } from './bong-zero-tts'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -141,6 +141,19 @@ export function setupBongPiperTtsProtocol(): void {
       }
     }
 
+    if (url.host === 'local' && url.pathname === '/v1/audio/profile') {
+      const origin = request.headers.get('Origin')
+      if (origin && origin !== 'null' && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))
+        return new Response('Forbidden', { status: 403 })
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS })
+      if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: CORS_HEADERS })
+      let payload: { profile?: unknown }
+      try { payload = await request.json() } catch { return new Response('Invalid JSON', { status: 400, headers: CORS_HEADERS }) }
+      if (!payload || typeof payload !== 'object') return new Response('Invalid JSON', { status: 400, headers: CORS_HEADERS })
+      if (payload.profile !== undefined && (streams.size || !setMaiChiProfile(payload.profile)))
+        return new Response(JSON.stringify(getMaiChiProfile()), { status: 409, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify(getMaiChiProfile()), { headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } })
+    }
     if (url.host === 'local' && (url.pathname === '/v1/audio/stream' || url.pathname === '/v1/audio/cancel-stream')) {
       const origin = request.headers.get('Origin')
       if (origin && origin !== 'null' && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))
