@@ -18,11 +18,12 @@ const commands = new Set([
   'display.capture',
   'screen.captureRegion',
   'app.probePermissions',
+  'app.launchKnown',
   'input.clickPoint',
   'input.typeText',
   'input.key',
 ])
-const approvedCommands = new Set(['input.clickPoint', 'input.typeText', 'input.key'])
+const approvedCommands = new Set(['input.clickPoint', 'input.typeText', 'input.key', 'app.launchKnown'])
 
 // The Windows Yes/No confirmation is human-paced; twenty seconds is too short.
 // Never retry a timed-out desktop action without a fresh user approval.
@@ -61,6 +62,12 @@ function buildRequest(argv: string[], storeRoot: string, approved: boolean) {
     throw new Error('Unsupported Windows computer-use command')
   if (approvedCommands.has(command) && !approved)
     throw new Error('Windows desktop changes require an approved companion action')
+
+  if (command === 'app.launchKnown') {
+    if (args.length !== 1 || !['notepad', 'calculator', 'explorer'].includes(args[0] ?? ''))
+      throw new Error('Only notepad, calculator, explorer are allowed; no additional arguments.')
+    return { action: command, appId: args[0] }
+  }
 
   if (command === 'input.clickPoint') {
     if (args.length !== 4 || !args[3]?.trim() || args[3].length > 200)
@@ -127,6 +134,8 @@ function buildRequest(argv: string[], storeRoot: string, approved: boolean) {
 /** Validate the exact desktop command and describe it for the main-process confirmation. */
 export function describeWindowsComputerUseAction(argv: string[]): string {
   const request = buildRequest(argv, '', true)
+  if (request.action === 'app.launchKnown')
+    return 'Mở ứng dụng Windows: ' + request.appId + ' (không truyền tham số)'
   if (request.action === 'input.clickPoint')
     return `Nhấp chuột tại X=${request.x}, Y=${request.y} trong cửa sổ ${JSON.stringify(request.expectedTitle)} (HWND ${request.hwnd})`
   if (request.action === 'input.typeText' && typeof request.text === 'string')
@@ -241,6 +250,17 @@ try {
   $Result = $null
   # Approval was already verified for this exact action by Electron main.
   switch ([string]$Request.action) {
+    'app.launchKnown' {
+      $AppPath = switch ([string]$Request.appId) {
+        'notepad' { Join-Path $env:SystemRoot 'System32\notepad.exe' }
+        'calculator' { Join-Path $env:SystemRoot 'System32\calc.exe' }
+        'explorer' { Join-Path $env:SystemRoot 'explorer.exe' }
+        default { throw 'Unsupported app' }
+      }
+      if (!(Test-Path -LiteralPath $AppPath -PathType Leaf)) { throw 'Windows application not found' }
+      Start-Process -FilePath $AppPath -ErrorAction Stop
+      $Result = @{ requested = $true; command = 'app.launchKnown'; appId = [string]$Request.appId; verifiedVisible = $false }
+    }
     'input.clickPoint' {
       [BongWindowInfo]::VerifyAndFocusWindow([long]$Request.hwnd, [string]$Request.expectedTitle)
       [BongWindowInfo]::VerifyClickTarget([long]$Request.hwnd, [int]$Request.x, [int]$Request.y)

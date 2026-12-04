@@ -29,6 +29,7 @@ const notebook = useCharacterNotebookStore()
 const memory = usePersonalMemoryStore()
 const bargeEnabled = useLocalStorage('bong/voice-stop-enabled', false)
 const conversationMode = useLocalStorage('bong/conversation-mode', false)
+const voiceDesktopEnabled = useLocalStorage('bong/voice-desktop-enabled', false)
 const maiChiProfile = shallowRef<'classic' | 'int8-experiment' | 'native-q8'>('classic')
 const nativeAvailable = shallowRef(false)
 const int8Available = shallowRef(false)
@@ -249,7 +250,9 @@ function clearActivityLog() {
         <p class="text-xs text-neutral-500">Bật microphone và nhận diện offline, dùng tai nghe. Khi BÔNG nói, gọi “Bông ơi, dừng lại”. Không tự bật micro.</p>
                   <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="conversationMode" type="checkbox"> Hội thoại tự nhiên (thử nghiệm)</label>
           <p class="text-xs text-neutral-500">Dùng tai nghe, microphone bật và nhận diện offline có khử tiếng vọng. Nói “Khoan đã, anh muốn hỏi…” để ngắt lời và nói tiếp. BÔNG không tự bật microphone. Chưa nhận dạng danh tính người nói.</p>
-          <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="memory.enabled" type="checkbox"> Cho phép ghi nhớ hội thoại</label>
+          <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="voiceDesktopEnabled" type="checkbox"> Cho phép yêu cầu máy tính bằng giọng nói</label>
+            <p class="text-xs text-neutral-500">Chỉ khi anh yêu cầu trực tiếp, ví dụ “Bông ơi, xem màn hình” hoặc “Mở Notepad”. Ảnh màn hình và tên cửa sổ được chọn có thể gửi cho AI đang kết nối; không bật quan sát liên tục. Thao tác thay đổi vẫn cần xác nhận.</p>
+            <label class="mt-3 flex items-center gap-2 text-sm"><input v-model="memory.enabled" type="checkbox"> Cho phép ghi nhớ hội thoại</label>
         <p class="mt-1 text-xs text-neutral-500">Trí nhớ lưu trên máy; thông tin phù hợp có thể được gửi làm ngữ cảnh cho AI đã kết nối. Anh có thể xem và xóa từng mục.</p>
       </section>
               <section class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">

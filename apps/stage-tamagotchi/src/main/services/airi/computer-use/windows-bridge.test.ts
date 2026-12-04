@@ -69,6 +69,18 @@ describe('windows computer-use bridge validation', () => {
     expect(invoke).toHaveBeenCalledOnce()
   })
 
+  it('allows only fixed application IDs after approval', async () => {
+    const invoke = vi.fn(async () => ({ stdout: '{"status":"completed","result":{"requested":true,"verifiedVisible":false}}', stderr: '' }))
+    const config = { ...options, execPowerShell: invoke }
+    expect(windowsActionRequiresApproval(['invoke', 'app.launchKnown', 'notepad'])).toBe(true)
+    await expect(runWindowsComputerUse(['invoke', 'app.launchKnown', 'notepad'], config)).rejects.toThrow('approved')
+    await expect(runWindowsComputerUse(['invoke', 'app.launchKnown', 'cmd'], { ...config, approved: true })).rejects.toThrow('Only notepad')
+    await expect(runWindowsComputerUse(['invoke', 'app.launchKnown', 'notepad', 'test'], { ...config, approved: true })).rejects.toThrow('Only notepad')
+    expect(invoke).not.toHaveBeenCalled()
+    expect((await runWindowsComputerUse(['invoke', 'app.launchKnown', 'calculator'], { ...config, approved: true })).exitCode).toBe(0)
+    expect(invoke).toHaveBeenCalledOnce()
+  })
+
   it('accepts JSON output from a trusted PowerShell process and fails closed for malformed output', async () => {
     const ok = await runWindowsComputerUse(['invoke', 'display.list'], {
       ...options,

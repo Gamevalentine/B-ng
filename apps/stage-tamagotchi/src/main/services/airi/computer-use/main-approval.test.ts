@@ -30,6 +30,18 @@ describe.runIf(process.platform === 'win32')('main-process one-time Windows auth
     }
   })
 
+  it('requires native approval for allowlisted app launch', async () => {
+    const confirmWindowsAction = vi.fn(async () => false)
+    const runWindowsAction = vi.fn()
+    const runtime = createComputerUseRuntime({ ...settings, confirmWindowsAction, runWindowsAction })
+    try {
+      const result = await runtime.run({ argv: ['invoke', 'app.launchKnown', 'notepad'], approved: true })
+      expect(result.exitCode).toBe(1)
+      expect(confirmWindowsAction).toHaveBeenCalledOnce()
+      expect(runWindowsAction).not.toHaveBeenCalled()
+    } finally { await runtime.dispose() }
+  })
+
   it('allows exactly the action described by the confirmed dialog, then demands new approval', async () => {
     const confirmWindowsAction = vi.fn(async () => true)
     const runWindowsAction = vi.fn(async (argv: string[], _options?: unknown) => ({

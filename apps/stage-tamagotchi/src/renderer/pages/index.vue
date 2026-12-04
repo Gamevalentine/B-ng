@@ -47,6 +47,8 @@ import { stageOpaqueAttribute } from '../composables/use-stage-painted-mask'
 import { useControlsIslandStore } from '../stores/controls-island'
 import { useStageWindowLifecycleStore } from '../stores/stage-window-lifecycle'
 import { useCharacterNotebookStore } from '@proj-airi/stage-ui/stores/character'
+import { computerUseToolReferences } from '../stores/tools'
+import { isBongDesktopRequest } from '../utils/bong-desktop-intent'
 import { parseBongReminder } from '../utils/bong-reminder-phrase'
 import { joinVoiceFragments, shouldCommitVoiceFragment, voiceTurnHoldMs } from '../utils/bong-turn-end'
 import { canEarlyInterrupt, decideVoiceTurn } from '../utils/bong-voice-turn'
@@ -667,6 +669,7 @@ function postSpeakerCaption(text: string, operation: NonNullable<CaptionChannelE
 /**
  * Sends buffered voice input text to the active chat session.
  */
+const voiceDesktopEnabled = useLocalStorage('bong/voice-desktop-enabled', false)
 async function sendVoiceInputTextToChat(text: string) {
   try {
     const reminder = parseBongReminder(text)
@@ -680,6 +683,7 @@ async function sendVoiceInputTextToChat(text: string) {
     await chatStore.send({
       sessionId: chatSession.activeSessionId,
       text,
+      tools: voiceDesktopEnabled.value && isBongDesktopRequest(text) ? computerUseToolReferences : [],
     })
   }
   catch (err) {
