@@ -559,7 +559,7 @@ export const useCharacterNotebookStore = defineStore('character-notebook', () =>
   function markWorkflowStepResult(workflowId: string, stepId: string, payload: { ok: boolean, result: string }) {
     const workflow = workflows.value.find(item => item.id === workflowId)
     const step = workflow?.steps.find(item => item.id === stepId)
-    if (!workflow || !step)
+    if (!workflow || !step || workflow.status === 'cancelled')
       return
 
     const now = Date.now()

@@ -62,6 +62,7 @@ const routeHeaderMetadata = computed(() => {
 })
 
 const navItems: SettingsNavItem[] = [
+  { label: 'Agent Center', to: '/settings/agent-center', icon: 'i-solar:checklist-line-duotone', match: path => path === '/settings/agent-center' },
   { label: 'Lịch nhắc việc', to: '/settings/reminders', icon: 'i-solar:calendar-line-duotone', match: path => path === '/settings/reminders' },
   {
     label: 'Tổng quan',

@@ -41,6 +41,7 @@ import {
   computerUseRequiresApproval,
 } from './tools/builtin/computer-use'
 import { toIpcSafeComputerUseArgv } from './tools/builtin/computer-use-ipc'
+import { verifyAgentWindowResult } from '../utils/bong-agent-plan'
 import { workflowReviewQuotaCooldownMs } from './workflow-review-limits'
 
 export type CompanionPhase
@@ -786,6 +787,8 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
     result: string
   }) {
     const { workflow } = input
+    // Agent Center templates are exact user-reviewed plans: no model expansion or cloud review.
+    if (workflow.metadata?.bongAgentCenterFixed === true || workflow.status === 'cancelled') return
     const employeePolicy = employeeWorkflowPolicy(workflow)
 
     // Avoid retrying the same exhausted provider after each autonomous step.
@@ -976,7 +979,7 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
         })
         const recurringRunScheduled = scheduleRecurringWorkflowIfComplete(workflow)
 
-        if ((workflow.status === 'completed' || recurringRunScheduled) && mode.value !== 'silent') {
+        if (workflow.metadata?.bongAgentCenterFixed !== true && (workflow.status === 'completed' || recurringRunScheduled) && mode.value !== 'silent') {
           await speak(
             'workflow-complete',
             'Multi-step goal completed',
@@ -1014,7 +1017,7 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
 
         notebookStore.markWorkflowStepWaitingApproval(workflow.id, step.id, approval.id)
 
-        if (mode.value !== 'silent') {
+        if (workflow.metadata?.bongAgentCenterFixed !== true && mode.value !== 'silent') {
           await speak(
             'workflow-approval-needed',
             'Workflow needs approval',
@@ -1045,6 +1048,8 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
       if (result.exitCode !== 0)
         throw new Error(details || `Computer-use exited with code ${result.exitCode}`)
 
+      if (workflow.metadata?.bongAgentCenterFixed === true && step.action.argv[1] === 'window.findText' && !verifyAgentWindowResult(result.output))
+        throw new Error('Chưa tìm thấy cửa sổ theo tiêu đề đã chọn. Kiểm tra lại rồi tiếp tục; BÔNG không tự mở lại.')
       const stepResult = details || 'Read-only computer-use step completed.'
       notebookStore.markWorkflowStepResult(workflow.id, step.id, {
         ok: true,
@@ -1059,7 +1064,7 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
       })
       const recurringRunScheduled = scheduleRecurringWorkflowIfComplete(workflow)
 
-      if ((workflow.status === 'completed' || recurringRunScheduled) && mode.value !== 'silent') {
+      if (workflow.metadata?.bongAgentCenterFixed !== true && (workflow.status === 'completed' || recurringRunScheduled) && mode.value !== 'silent') {
         await speak(
           'workflow-complete',
           'Multi-step goal completed',
@@ -1091,7 +1096,7 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
         result: message,
       })
 
-      if (workflow.status === 'paused' && mode.value !== 'silent') {
+      if (workflow.metadata?.bongAgentCenterFixed !== true && workflow.status === 'paused' && mode.value !== 'silent') {
         await speak(
           'workflow-paused',
           'Multi-step workflow paused',
@@ -1169,7 +1174,7 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
       }
       const recurringRunScheduled = linkedWorkflow ? scheduleRecurringWorkflowIfComplete(linkedWorkflow) : false
 
-      if (linkedWorkflow && linkedStep && (linkedWorkflow.status === 'completed' || recurringRunScheduled) && mode.value !== 'silent') {
+      if (linkedWorkflow && linkedWorkflow.metadata?.bongAgentCenterFixed !== true && linkedStep && (linkedWorkflow.status === 'completed' || recurringRunScheduled) && mode.value !== 'silent') {
         await speak(
           'workflow-complete',
           'Multi-step goal completed',
@@ -1218,7 +1223,7 @@ export const useProactiveCompanionStore = defineStore('proactive-companion', () 
         })
       }
 
-      if (linkedWorkflow && linkedStep && linkedWorkflow.status === 'paused' && mode.value !== 'silent') {
+      if (linkedWorkflow && linkedWorkflow.metadata?.bongAgentCenterFixed !== true && linkedStep && linkedWorkflow.status === 'paused' && mode.value !== 'silent') {
         await speak(
           'workflow-paused',
           'Multi-step workflow paused',

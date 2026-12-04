@@ -15,7 +15,7 @@ const settingsStore = useSettings()
 const memory = usePersonalMemoryStore()
 const notebook = useCharacterNotebookStore()
 const onboarding = useOnboardingStore()
-const quickLinks = computed(() => [{title:'Kết nối AI', detail:onboarding.hasEssentialProviderConfigured ? 'Đã cấu hình' : 'Thiết lập nhà cung cấp',to:'/settings/modules/consciousness'}, {title:'Trí nhớ',detail:memory.entries.length + ' ký ức',to:'/settings/memory'}, {title:'Lịch nhắc việc',detail:notebook.tasks.filter(t=>t.metadata?.bongLocalReminder === true && t.status === 'scheduled').length + ' lời nhắc',to:'/settings/reminders'},{title:'Giọng nói và quyền riêng tư',detail:'Mai Chi · Microphone · Chủ động',to:'/settings/system/general'}])
+const quickLinks = computed(() => [{title:'Agent Center',detail:notebook.workflows.filter(w=>!['completed','cancelled'].includes(w.status)).length + ' công việc đang mở',to:'/settings/agent-center'}, {title:'Kết nối AI', detail:onboarding.hasEssentialProviderConfigured ? 'Đã cấu hình' : 'Thiết lập nhà cung cấp',to:'/settings/modules/consciousness'}, {title:'Trí nhớ',detail:memory.entries.length + ' ký ức',to:'/settings/memory'}, {title:'Lịch nhắc việc',detail:notebook.tasks.filter(t=>t.metadata?.bongLocalReminder === true && t.status === 'scheduled').length + ' lời nhắc',to:'/settings/reminders'},{title:'Giọng nói và quyền riêng tư',detail:'Mai Chi · Microphone · Chủ động',to:'/settings/system/general'}])
 
 const removeBeforeEach = router.beforeEach(async (_, __, next) => {
   if (!settingsStore.usePageSpecificTransitions || settingsStore.disableTransitions) {
