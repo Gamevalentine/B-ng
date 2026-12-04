@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRoute, useRouter } from 'vue-router'
-
-import WindowTitleBar from '../components/Window/TitleBar.vue'
-import { useRestoreScroll } from '../composables/use-restore-scroll'
 
 interface SettingsNavItem {
   label: string
@@ -21,8 +18,6 @@ const providersStore = useProviderStore()
 const scrollContainer = ref<HTMLElement>()
 const searchQuery = ref('')
 const logoFailed = ref(false)
-
-useRestoreScroll(scrollContainer)
 
 const routeMeta = computed(() => route.meta as {
   titleKey?: string
@@ -125,8 +120,14 @@ const filteredNavItems = computed(() => {
 })
 
 const isBongCardPage = computed(() => route.path === '/settings/airi-card')
+const isBongMemoryPage = computed(() => route.path === '/settings/memory')
 const isOverviewPage = computed(() => route.path === '/settings')
 const routeIcon = computed(() => typeof route.meta.icon === 'string' ? route.meta.icon : 'i-solar:settings-line-duotone')
+
+watch(() => route.fullPath, async () => {
+  await nextTick()
+  scrollContainer.value?.scrollTo({ top: 0, behavior: 'auto' })
+}, { immediate: true })
 
 function navigate(to: string) {
   void router.push(to)
@@ -141,28 +142,23 @@ function handleSearchEnter() {
 
 <template>
   <div class="bong-settings-shell">
-    <WindowTitleBar
-      :title="`BÔNG - ${routeHeaderMetadata?.title || 'Cài đặt'}`"
-      icon="i-solar:heart-angle-bold-duotone"
-      variant="bong-settings"
-    />
-
     <div class="bong-settings-window">
       <aside class="bong-settings-sidebar">
         <div class="bong-brand">
-          <img
-            v-if="!logoFailed"
-            class="bong-brand__image"
-            src="/bong-logo.webp"
-            alt="BÔNG"
-            @error="logoFailed = true"
-          >
-          <div v-else class="bong-brand__fallback">
-            <div class="bong-brand__mascot">
-              <span i-solar:heart-shine-bold-duotone />
+          <div class="bong-brand__fallback">
+            <div class="bong-brand__mascot bong-brand__mascot--image">
+              <img
+                v-if="!logoFailed"
+                src="/bong-mascot.webp"
+                alt=""
+                @error="logoFailed = true"
+              >
+              <span v-else i-solar:heart-shine-bold-duotone />
             </div>
             <div>
-              <div class="bong-brand__word">BÔNG</div>
+              <div class="bong-brand__word">
+                BÔNG
+              </div>
               <div class="bong-brand__tagline">
                 Trợ lý AI của riêng anh ♡
               </div>
@@ -222,7 +218,7 @@ function handleSearchEnter() {
         </div>
 
         <div ref="scrollContainer" class="bong-settings-scroll">
-          <div v-if="!isBongCardPage && !isOverviewPage && routeHeaderMetadata" class="bong-route-heading">
+          <div v-if="!isBongCardPage && !isOverviewPage && !isBongMemoryPage && routeHeaderMetadata" class="bong-route-heading">
             <div class="bong-route-heading__icon">
               <span :class="routeIcon" />
             </div>
@@ -256,12 +252,14 @@ function handleSearchEnter() {
   height: 100%;
   min-height: 0;
   grid-template-columns: var(--bong-sidebar) minmax(0, 1fr);
-  padding-top: 44px;
+  padding-top: 0;
 }
 
 .bong-settings-sidebar {
   position: relative;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border-right: 1px solid rgb(217 229 247 / 85%);
   background:
@@ -278,30 +276,32 @@ function handleSearchEnter() {
   padding: 22px 22px 8px;
 }
 
-.bong-brand__image {
-  display: block;
-  width: min(255px, 100%);
-  max-height: 140px;
-  object-fit: contain;
-}
-
 .bong-brand__fallback {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .bong-brand__mascot {
   display: grid;
-  width: 70px;
-  height: 70px;
+  width: 92px;
+  height: 92px;
+  flex: 0 0 auto;
+  overflow: hidden;
   place-items: center;
-  border: 2px solid #ff9bc8;
-  border-radius: 50%;
-  background: #fff7fb;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #ff6eaf;
   font-size: 38px;
-  box-shadow: 0 8px 22px rgb(255 105 174 / 16%);
+  box-shadow: none;
+}
+
+.bong-brand__mascot--image img {
+  width: 92px;
+  height: 92px;
+  max-width: none;
+  object-fit: contain;
 }
 
 .bong-brand__word {
@@ -320,10 +320,18 @@ function handleSearchEnter() {
 }
 
 .bong-settings-nav {
+  min-height: 0;
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 7px;
+  overflow-y: auto;
   padding: 12px 18px;
+  scrollbar-width: none;
+}
+
+.bong-settings-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .bong-settings-nav__item {
@@ -364,10 +372,10 @@ function handleSearchEnter() {
 }
 
 .bong-sidebar-note {
-  position: absolute;
-  bottom: 18px;
-  left: 28px;
+  position: relative;
   width: 220px;
+  flex: 0 0 auto;
+  margin: 8px 28px 20px;
   color: #4f79d8;
   font-family: 'Xiaolai', 'M PLUS Rounded 1c', sans-serif;
   font-size: 19px;
@@ -611,4 +619,27 @@ function handleSearchEnter() {
     width: 100%;
   }
 }
+
+/* BÔNG approved pastel Settings layout — reversible visual overrides. */
+.bong-settings-shell { --bong-sidebar: 306px; background: radial-gradient(circle at 90% 12%, #f0f4ff 0,transparent 36%),linear-gradient(145deg,#f9fcff 0%,#f7faff 54%,#fff9fd 100%); }
+.bong-settings-sidebar { isolation: isolate; background: linear-gradient(180deg,#fff 0%,#fcfdff 64%,#eaf3ff 100%); }
+.bong-settings-sidebar::before { content: ""; position: absolute; pointer-events: none; left: -24px; right: -24px; bottom: -16px; height: 176px; z-index: -1; background: radial-gradient(ellipse 96px 43px at 15% 72%,#fff 92%,transparent 94%), radial-gradient(ellipse 76px 46px at 36% 85%,#fff 94%,transparent 96%), radial-gradient(ellipse 112px 64px at 65% 81%,#fff 92%,transparent 94%), radial-gradient(ellipse 100px 48px at 96% 68%,#fff 93%,transparent 95%), linear-gradient(180deg,transparent 0%,#e4f0ff 100%); opacity:.92; }
+.bong-brand { min-height: 158px; padding: 22px 14px 14px; }
+.bong-brand__fallback { gap:10px; }
+.bong-brand__mascot, .bong-brand__mascot--image img { width: 96px; height: 96px; }
+.bong-brand__word { position:relative; font-size:36px; line-height:1.1; letter-spacing:.015em; }
+.bong-brand__word::after { content:"♥"; position:absolute; right:-15px; top:-11px; font-size:13px; color:#fa83ba; background:none; }
+.bong-brand__tagline { font-size:11px; white-space:nowrap; }
+.bong-settings-nav { z-index:1; gap:5px; padding:11px 18px 20px; }
+.bong-settings-nav__item { height:52px; min-height:52px; border-radius:18px; gap:14px; font-size:16px; }
+.bong-settings-nav__item.active { background:linear-gradient(110deg,#dfebff,#d6eafa); box-shadow:inset 0 1px 0 #fff,0 10px 24px #7da8e51e; }
+.bong-sidebar-note { z-index:1; margin:8px 28px 18px; }
+.bong-settings-main { padding:0 26px; }
+.bong-settings-top { padding:28px 7px 22px; }
+.bong-settings-top h1 { font-size:clamp(29px,3vw,40px); }
+.bong-settings-search { height:48px; border-radius:16px; }
+.bong-settings-scroll { padding-bottom:22px; }
+@media (max-height:960px) and (min-width:900px) { .bong-brand { min-height:138px; } .bong-settings-top { padding-top:24px; padding-bottom:18px; } .bong-settings-nav__item { height:47px; min-height:47px; } .bong-sidebar-note { font-size:16px; } }
+@media (max-width:900px) { .bong-settings-shell { --bong-sidebar:220px; } .bong-brand__word { font-size:25px; } .bong-brand__mascot, .bong-brand__mascot--image img { width:68px; height:68px; } }
+@media (max-width:700px) { .bong-settings-window { grid-template-columns:72px minmax(0,1fr); } .bong-brand__mascot, .bong-brand__mascot--image img { width:46px; height:46px; } .bong-settings-top { gap:14px; } .bong-settings-main { padding-inline:12px; } }
 </style>

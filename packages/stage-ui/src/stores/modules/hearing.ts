@@ -999,8 +999,19 @@ export const useHearingSpeechInputPipeline = defineStore('modules:hearing:speech
     providerId: string,
     options: MediaStreamTranscriptionOptions,
   ) {
+    // Prepare the local recognizer when listening starts, not at the first spoken word.
+    // Keep microphone control and VAD startup responsive while the model loads.
+    if (providerId === 'sherpaw-transcription') {
+      void providersStore.getProviderInstance(providerId)
+        .then(instance => (instance as { warmup?: () => Promise<void> }).warmup?.())
+        .catch(error => console.warn('[BONG STT] Sherpaw warmup failed:', error))
+    }
+
     let vadSession!: NonNullable<typeof streamingVadSession.value>
     const vad = useVAD(vadWorkletUrl, {
+      // Use a shorter end-of-speech pause only for the local Sherpaw provider.
+      // Preserve more leading audio for short Vietnamese wake words without delaying the end.
+      ...(providerId === 'sherpaw-transcription' ? { minSilenceDurationMs: 700, speechPadMs: 520 } : {}),
       onSpeechStart: () => {
         const segment: VadSpeechSegment = { audioChunks: [] }
         vadSession.activeSegment = segment

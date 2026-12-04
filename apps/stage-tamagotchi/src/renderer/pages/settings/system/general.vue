@@ -9,6 +9,8 @@ import { computed, onMounted, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
+import BongAudioSetup from '../../../components/BongAudioSetup.vue'
+
 import {
   electron,
   electronAppGetLaunchAtLogin,
@@ -152,15 +154,24 @@ function formatActivityTime(timestamp: number) {
   })
 }
 
-function resolveApproval(approvalId: string, decision: 'approved' | 'rejected') {
-  const approval = notebook.resolveApproval(approvalId, decision)
-  if (!approval)
-    return
+async function resolveApproval(approvalId: string, decision: 'approved' | 'rejected') {
+  try {
+    // Wait for the elected leader to commit the decision before reporting success.
+    const approval = await notebook.resolveApproval(approvalId, decision)
+    if (!approval || approval.status !== decision) {
+      toast.error('Chưa thể xác nhận quyết định. Vui lòng thử lại.')
+      return
+    }
 
-  if (decision === 'approved')
-    toast.success('Đã cho phép. AIRI sẽ thực hiện một lần khi anh đang dùng máy.')
-  else
-    toast.info('Đã từ chối. AIRI sẽ không thực hiện hành động này.')
+    if (decision === 'approved')
+      toast.success('Đã cho phép một lần. BÔNG sẽ thực hiện sau khi Windows xác nhận.')
+    else
+      toast.info('Đã từ chối. BÔNG sẽ không thực hiện hành động này.')
+  }
+  catch (error) {
+    console.error('[BÔNG] Approval synchronization failed:', error)
+    toast.error('Không đồng bộ được yêu cầu. Chưa thực hiện hành động nào.')
+  }
 }
 
 function clearResolvedApprovals() {
@@ -189,6 +200,7 @@ function clearActivityLog() {
 <template>
   <SettingsGeneralFields>
     <template #additional-fields>
+      <BongAudioSetup />
       <FieldCheckbox
         v-model="proactiveEnabled"
         label="AIRI chủ động"

@@ -283,6 +283,9 @@ function createFullStageRuntime() {
   return {
     async initialize() {
       initializeAnalytics()
+      // Approval processing must not wait for remote provider/plugin startup.
+      if (isMainStageWindow)
+        registerProactiveCompanionLeadership()
       await authStore.initialize()
       await displayModelsStore.initialize()
       await cardStore.initialize()
