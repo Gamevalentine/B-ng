@@ -21,8 +21,12 @@ import os
 
 def load_model():
     if os.environ.get("BONG_MAICHI_PROFILE") == "native-q8":
-        from maichi_native import NativeMaiChi
-        return NativeMaiChi(Path(__file__).resolve().parent), "native-q8-cfg1"
+        try:
+            from maichi_native import NativeMaiChi
+            return NativeMaiChi(Path(__file__).resolve().parent), "native-q8-cfg1"
+        except Exception as exc:
+            print("Native startup failed: " + type(exc).__name__, file=sys.stderr, flush=True)
+            # Restore the approved voice, not another unverified engine.
     if os.environ.get("BONG_MAICHI_PROFILE") == "int8-experiment":
         candidate = Path(__file__).resolve().parent / "model-int8-candidate"
         manifest = json.loads((candidate / "bong-int8-validated.json").read_text(encoding="utf-8"))
@@ -90,6 +94,14 @@ while True:
             for segment in segments:
                 if cancelled.is_set():
                     raise InterruptedError()
+                if model_profile == "fp32-original-cfg15":
+                    # A stream request can arrive just before startup fallback.
+                    audio = model.synthesize(segment, voice="maichi", cfg_scale=1.5)
+                    if cancelled.is_set():
+                        raise InterruptedError()
+                    if audio.size:
+                        print(json.dumps({"type": "chunk", "id": job_id, "audioBase64": encode(audio)}), flush=True)
+                    continue
                 stream = model.synthesize_stream(segment, voice="maichi", cfg_scale=voice_cfg, first_chunk_frames=4, max_chunk_frames=16)
                 try:
                     for audio in stream:

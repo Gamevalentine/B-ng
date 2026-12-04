@@ -49,7 +49,11 @@ async function refreshMaiChiProfile(profile?: 'classic' | 'int8-experiment' | 'n
         await fetch('airi-bong-tts://local/v1/audio/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile: 'classic' }) })
         maiChiProfile.value = 'classic'
         toast.error('Không nạp được động cơ thử nghiệm, đã chọn lại Mai Chi C.')
-      } else toast.success(profile === 'native-q8' ? 'Mai Chi Native Q8 đã sẵn sàng' : profile === 'int8-experiment' ? 'Mai Chi INT8 đã sẵn sàng' : 'Mai Chi C đã sẵn sàng')
+      } else {
+        const actual = await fetch('airi-bong-tts://local/v1/audio/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        if (actual.ok) maiChiProfile.value = (await actual.json()).profile
+        toast.success(maiChiProfile.value === 'native-q8' ? 'Mai Chi Native Q8 đã sẵn sàng' : maiChiProfile.value === 'int8-experiment' ? 'Mai Chi INT8 đã sẵn sàng' : 'Mai Chi C đã sẵn sàng')
+      }
     }
   } catch { toast.error('Không kết nối được dịch vụ giọng nói.') }
   finally { nativeProfileBusy.value = false }
@@ -250,7 +254,7 @@ function clearActivityLog() {
       </section>
               <section class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
           <h3 class="font-semibold">Động cơ giọng Mai Chi</h3>
-          <p class="mt-1 text-xs text-neutral-500">Mai Chi C gốc (FP32, CFG 1,5) là mặc định, ưu tiên chất lượng tiếng Việt. INT8 (CFG 1,5) và Native Q8 (CFG 1,0) là hai chế độ thử nghiệm nhanh hơn; chất giọng có thể khác. Lựa chọn chỉ áp dụng trong phiên chạy hiện tại.</p>
+          <p class="mt-1 text-xs text-neutral-500">Native Q8 (CFG 1,0) được ưu tiên khi có đủ mô hình. Mai Chi C gốc (FP32, CFG 1,5) là giọng dự phòng; INT8 vẫn là lựa chọn thử nghiệm. Lựa chọn chỉ áp dụng trong phiên chạy hiện tại.</p>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" :disabled="nativeProfileBusy" :class="maiChiProfile === 'classic' ? 'bg-emerald-700 text-white' : 'border'" class="rounded-lg px-3 py-2 text-sm" @click="refreshMaiChiProfile('classic')">Mai Chi C</button>
             <button type="button" :disabled="nativeProfileBusy || !int8Available" :class="maiChiProfile === 'int8-experiment' ? 'bg-emerald-700 text-white' : 'border'" class="rounded-lg px-3 py-2 text-sm" @click="refreshMaiChiProfile('int8-experiment')">Mai Chi INT8 (thử nghiệm)</button>

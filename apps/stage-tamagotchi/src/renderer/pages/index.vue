@@ -856,6 +856,8 @@ watch(enabled, async (val) => {
   try {
     if (val) {
       await askPermission()
+      // Overlap speech-model startup with listening, rather than the first answer.
+      if (enabled.value) void fetch('airi-bong-tts://local/v1/audio/warmup', { method: 'POST' }).catch(() => {})
       await voiceInputInteractionLifecycle.start()
     }
     else {
