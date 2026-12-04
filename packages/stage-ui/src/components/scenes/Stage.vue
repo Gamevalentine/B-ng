@@ -39,6 +39,7 @@ import { Emotion, EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_val
 import { live2dMotionMagicProfiles, useLive2DMotionMagic, useLive2DMotionMagicSettings } from '../../features/motions/live2d'
 import { getDefinedProvider } from '../../libs/providers/providers'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID } from '../../libs/providers/providers/official'
+import { playScheduledMaiChiStream } from '../../libs/speech/bong-maichi-playback'
 import { readMaiChiAudio } from '../../libs/speech/bong-maichi-stream'
 import { inferBongSpokenEmotion } from '../../libs/speech/bong-spoken-emotion'
 import { bindSpeakingStateToPlaybackManager } from '../../libs/speech/playback-speaking-state'
@@ -427,6 +428,22 @@ async function playFunction(item: Parameters<Parameters<typeof createPlaybackMan
   maiChiStreams.delete(item.audio)
   let current = item.audio
   try {
+    if (stageModelRenderer.value === 'live2d') {
+      if (audioContext.state === 'suspended') await audioContext.resume()
+      if (!lipSyncStarted.value) { setupAnalyser(); await setupLipSync() }
+      signal.throwIfAborted()
+      if (companionEmotion.value.name === 'neutral') {
+        const emotion = inferBongSpokenEmotion(item.text ?? '')
+        if (emotion !== 'neutral') showCompanionEmotion(emotion, 0.75)
+      }
+      const stats = await playScheduledMaiChiStream(audioContext, current, stream, signal, (source) => {
+        source.connect(audioContext.destination)
+        if (audioAnalyser.value) source.connect(audioAnalyser.value)
+        if (lipSyncNode.value) source.connect(lipSyncNode.value)
+      })
+      console.info('[BÔNG Mai Chi playback]', JSON.stringify(stats))
+      return
+    }
     while (!signal.aborted) {
       // Decode the next chunk while the current chunk plays.
       const next = stream.next().catch(() => ({ done: true as const, value: undefined }))

@@ -85,8 +85,8 @@ function ensureMaiChiWorker(): Promise<void> {
       TEMP: temp,
       TMP: temp,
       PYTHONPYCACHEPREFIX: join(temp, 'pycache'),
-      OMP_NUM_THREADS: '4',
-      OPENBLAS_NUM_THREADS: '4',
+      OMP_NUM_THREADS: '1',
+      OPENBLAS_NUM_THREADS: '1',
     }
     const child = spawn(python, ['-u', worker], {
       env, cwd: base, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
@@ -109,7 +109,7 @@ function ensureMaiChiWorker(): Promise<void> {
         isReady = true
         workerReady = true
         clearTimeout(timer)
-        console.info('[BÔNG Mai Chi] Local Vietnamese model ready.')
+        console.info('[BÔNG Mai Chi] Local Vietnamese model ready.', typeof data.profile === 'string' ? data.profile : '')
         resolveReady()
       }
       if (data.type === 'chunk' && typeof data.id === 'number' && typeof data.audioBase64 === 'string') {

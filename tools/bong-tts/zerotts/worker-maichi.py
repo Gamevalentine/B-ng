@@ -22,7 +22,9 @@ def load_model():
             manifest = json.loads((candidate / "bong-int8-validated.json").read_text(encoding="utf-8"))
             names = {"text_encoder.onnx", "prefix_step.onnx", "local_frame_decode.onnx"}
             if manifest.get("format") == "bong-int8-v1" and manifest.get("voice") == "maichi" and manifest.get("cfg") == 1.5 and {g["file"] for g in manifest["graphs"]} == names and all((candidate / "onnx" / g["file"]).stat().st_size == g["bytes"] for g in manifest["graphs"]):
-                return ZeroTTS.from_pretrained(str(candidate), local_files_only=True, intra_op_num_threads=4, codec_intra_op_num_threads=2), "int8"
+                from maichi_cpu import load_fast_cpu_model
+                model, cached = load_fast_cpu_model(candidate, threads=2)
+                return model, "int8-cpu2-cache"+str(cached)
     except Exception as exc:
         print("INT8 fallback: " + type(exc).__name__, file=sys.stderr, flush=True)
     return ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", local_files_only=True), "fp32"
