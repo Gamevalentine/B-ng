@@ -1,0 +1,70 @@
+name: BONG Mai Chi Windows runtime
+
+on:
+  push:
+    branches: [bong/phase1-recovery-20261204]
+    paths:
+      - 'tools/bong-runtime/**'
+      - '.github/workflows/bong-maichi-runtime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install inference and freeze tools
+        run: python -m pip install zerotts==0.1.5 pyinstaller==6.16.0
+      - name: Package worker and pinned public model
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --name worker-maichi --collect-all zerotts --collect-all onnxruntime --collect-all soundfile --distpath runtime-dist tools/bong-runtime/worker-maichi.py
+          if ($LASTEXITCODE -ne 0) { throw 'Worker freeze failed' }
+          $env:BONG_MAICHI_MODEL_DIR = Join-Path $PWD 'runtime-dist/worker-maichi/model'
+          python -c "import os; from huggingface_hub import snapshot_download; snapshot_download('zeroweight-ai/ZeroTTS', revision='c2bfbd67dc648cac455077333f7cf5c18a2e3bb4', local_dir=os.environ['BONG_MAICHI_MODEL_DIR'], allow_patterns=['config.json','tokenizer.json','*.npy','onnx/**','voices/index.json','voices/maichi/**','README.md','LICENSE*'])"
+          if ($LASTEXITCODE -ne 0) { throw 'Model download failed' }
+          $cache = Join-Path $env:BONG_MAICHI_MODEL_DIR '.cache'
+          if (Test-Path $cache) { Remove-Item $cache -Recurse -Force }
+      - name: Verify frozen executable generates actual offline Vietnamese WAV
+        shell: pwsh
+        run: |
+          $env:BONG_MAICHI_MODEL_DIR = Join-Path $PWD 'runtime-dist/worker-maichi/model'
+          $env:HF_HUB_OFFLINE = '1'
+          @'
+          import base64, io, json, os, pathlib, subprocess, wave
+          import numpy as np
+          exe = pathlib.Path('runtime-dist/worker-maichi/worker-maichi.exe').resolve()
+          inputs = ''.join(json.dumps({'id': i, 'text': text}, ensure_ascii=True) + '\n' for i,text in enumerate(['Chào anh, em là Bông.', 'Hôm nay anh có khỏe không?'],1))
+          p = subprocess.run([str(exe)], input=inputs, capture_output=True, encoding='utf-8', timeout=180, env=os.environ.copy())
+          assert p.returncode == 0, p.stderr[-2000:]
+          events = []
+          for line in p.stdout.splitlines():
+              try: events.append(json.loads(line))
+              except ValueError: pass
+          assert any(e.get('type') == 'ready' for e in events)
+          for i in (1,2):
+              e = next(e for e in events if e.get('type') == 'result' and e.get('id') == i)
+              assert e['ok'], e
+              with wave.open(io.BytesIO(base64.b64decode(e['audioBase64']))) as w:
+                  duration = w.getnframes()/w.getframerate()
+                  assert 0.2 < duration < 30 and w.getsampwidth() == 2
+                  samples = np.frombuffer(w.readframes(w.getnframes()),dtype='<i2')
+                  assert np.max(np.abs(samples.astype(np.int32))) > 100
+              print(f'Mai Chi request {i}: {duration:.2f}s WAV; inference {e["elapsedMs"]}ms')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Offline audio smoke test failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BONG-MaiChi-Windows-runtime
+          path: runtime-dist/worker-maichi/
+          if-no-files-found: error
+          retention-days: 7
