@@ -11,6 +11,12 @@
     ],
     "useDefineForClassFields": true,
     "paths": {
+      "@proj-airi/api-server/app-type": [
+        "../../server/apps/api/src/app-type.ts"
+      ],
+      "@proj-airi/auth-shared": [
+        "../../server/packages/auth-shared/src/index.ts"
+      ],
       "@proj-airi/stage-pages/*.vue": [
         "../../packages/stage-pages/src/*.vue"
       ],

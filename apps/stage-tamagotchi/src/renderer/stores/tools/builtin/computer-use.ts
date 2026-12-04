@@ -44,18 +44,20 @@ const computerUsePlannerStateChangingCommands = new Set([
 export const computerUsePlannerCommandCatalog = {
   readOnly: [
     '["invoke","display.capture"]',
+    '["invoke","screen.captureRegion","0","0","480","320"]',
     '["invoke","display.list","--json"]',
     '["invoke","screen.findText","Settings","--json"]',
     '["invoke","screen.waitForText","Ready","--json"]',
     '["invoke","window.list","--json"]',
+    '["invoke","window.findText","BÔNG","--json"]',
     '["invoke","window.findText","Settings","--title","Preferences","--json"]',
     '["invoke","window.waitForText","Ready","--title","Target window","--json"]',
     '["invoke","mediaControl.nowPlaying","--json"]',
   ],
   stateChanging: [
     '["invoke","screen.clickText","Continue"]',
-    '["invoke","input.clickPoint","100","80"]',
-    '["invoke","input.typeText","text to type"]',
+    '["invoke","input.clickPoint","100","80","HWND_FROM_WINDOW_LIST","EXACT_WINDOW_TITLE"]',
+    '["invoke","input.typeText","text to type","HWND_FROM_WINDOW_LIST","EXACT_WINDOW_TITLE"]',
     '["invoke","input.key","ctrl+s"]',
   ],
 } as const
@@ -102,7 +104,7 @@ export async function computerUseTools(): Promise<Tool[]> {
   return [
     rawTool({
       name: 'computer_use',
-      description: 'Inspect the local computer and perform read-only computer-use operations directly. Any state-changing action such as clicking, typing, activating/manipulating windows, media control, or other side effects requires explicit user approval first: create a companion_approval_request containing the exact computer-use argv instead of running it here. Start with argv ["invoke", "--help"] to inspect commands. Use computer_use_read_image for screenshot artifacts.',
+      description: 'Inspect the local computer and perform read-only operations. On Windows, supported commands are window.list, window.findText (window titles only), display.list, display.capture, screen.captureRegion x y width height and app.probePermissions. Windows input.clickPoint x y hwnd exactWindowTitle, input.typeText text hwnd exactWindowTitle and input.key shortcut require one-time BÔNG approval and a native Electron-main confirmation. Find hwnd and exactWindowTitle using window.list; typing fails closed unless that specific window is visible and focused. Other macOS-only commands are not supported on Windows. For every state-changing operation create a companion_approval_request first; never call it directly. Use computer_use_read_image to examine screenshot artifacts.',
       parameters: {
         type: 'object',
         properties: {

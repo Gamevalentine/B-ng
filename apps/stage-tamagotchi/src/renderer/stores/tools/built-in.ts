@@ -84,7 +84,8 @@ export const useTamagotchiBuiltinToolsStore = defineStore('tamagotchi-builtin-to
     llmToolsStore.removeToolsByIds(...registeredToolIds())
     llmToolsStore.addTools(...tools.map(tool => ({
       ...tool,
-      defaultActive: companionDefaultToolReferences.some(reference => reference.name === tool.function.name),
+      // Public, read-only weather lookup should be available during normal voice chat.
+      defaultActive: tool.function.name === 'get_weather' || companionDefaultToolReferences.some(reference => reference.name === tool.function.name),
       requiresExplicitSelection: computerUseToolReferences.some(reference => reference.name === tool.function.name),
       id: `${toolIdPrefix}${tool.function.name}`,
     } satisfies ExecutableTool)))
