@@ -898,8 +898,8 @@ const cursorPosition = computed(() => ({
         </ControlsIslandRoot>
       </div>
     </div>
-    <!-- Loading overlay sits on top, does not hide the stage -->
-    <div v-show="isLoading" class="absolute left-0 top-0 z-99 h-full w-full flex cursor-grab items-center justify-center overflow-hidden">
+    <!-- Loading is informational: never intercept chat/settings clicks if the character is not ready. -->
+    <div v-show="isLoading" class="pointer-events-none absolute left-0 top-0 z-99 h-full w-full flex items-center justify-center overflow-hidden">
       <div
         :class="[
           'absolute h-24 w-full overflow-hidden rounded-xl',
@@ -910,7 +910,6 @@ const cursorPosition = computed(() => ({
       >
         <div
           :class="[
-            'drag-region',
             'absolute left-0 top-0',
             'h-full w-full flex items-center justify-center',
             'text-1.5rem text-primary-600 dark:text-primary-400 font-normal',
