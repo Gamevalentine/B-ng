@@ -58,6 +58,23 @@ function bongSourceAliases() {
   return aliases.sort((a, b) => Number(a.find.source.includes('(.*)')) - Number(b.find.source.includes('(.*)')) || b.find.source.length - a.find.source.length)
 }
 
+// Sherpaw's generated Emscripten fallback points at dist/asr.wasm,
+ // but the package ships dist/prebuilt/asr.wasm. Rewrite only that fallback
+ // before Vite resolves asset URLs, including worker builds.
+function bongSherpawWasmFallback() {
+  return {
+    name: 'bong:sherpaw-wasm-fallback',
+    enforce: 'pre' as const,
+    apply: 'build' as const,
+    transform(code: string, id: string) {
+      const file = id.replaceAll('\\', '/').split('?')[0]
+      if (!/\/@sherpaw\/asr\/dist\/asr-[^/]+\.js$/.test(file)) return
+      const fixed = code.replace(/new URL\((["'])asr\.wasm\1,\s*import\.meta\.url\)/g, 'new URL("./prebuilt/asr.wasm", import.meta.url)')
+      return fixed === code ? undefined : { code: fixed, map: null }
+    },
+  }
+}
+
 export default defineConfig({
   main: {
     build: {
@@ -224,6 +241,7 @@ export default defineConfig({
     },
 
     worker: {
+      plugins: () => [bongSherpawWasmFallback()],
       format: 'es',
       rollupOptions: {
         output: {
@@ -233,6 +251,7 @@ export default defineConfig({
     },
 
     plugins: [
+      bongSherpawWasmFallback(),
       Info(),
 
       {

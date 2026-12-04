@@ -8,7 +8,7 @@ import process from 'node:process'
 import { app, protocol } from 'electron'
 
 import { bongViAsrAvailable, recognizeBongVi, shutdownBongViAsr } from './bong-vi-asr'
-import { parseMaiChiRequest, releaseIdleMaiChiWorker, shutdownMaiChiWorker, synthesizeMaiChi, warmMaiChiWorker } from './bong-zero-tts'
+import { parseMaiChiRequest, releaseIdleMaiChiWorker, shutdownMaiChiWorker, streamMaiChi, synthesizeMaiChi, warmMaiChiWorker } from './bong-zero-tts'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -99,6 +99,7 @@ async function synthesize(text: string, signal?: AbortSignal): Promise<Uint8Arra
 /** Start only in BÔNG's own Electron main process, never a public web server. */
 export function setupBongPiperTtsProtocol(): void {
   let work: Promise<void> = Promise.resolve()
+  const streams = new Map<string, AbortController>()
   app.once('before-quit', shutdownMaiChiWorker)
   app.once('before-quit', shutdownBongViAsr)
   protocol.handle('airi-bong-tts', async (request) => {
@@ -139,6 +140,52 @@ export function setupBongPiperTtsProtocol(): void {
         return new Response('Vietnamese recognition failed', { status: 503, headers: CORS_HEADERS })
       }
     }
+
+    if (url.host === 'local' && (url.pathname === '/v1/audio/stream' || url.pathname === '/v1/audio/cancel-stream')) {
+      const origin = request.headers.get('Origin')
+      if (origin && origin !== 'null' && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))
+        return new Response('Forbidden', { status: 403 })
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS })
+      if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: CORS_HEADERS })
+      let payload: { requestId?: string }
+      try { payload = await request.json() } catch { return new Response('Invalid JSON', { status: 400, headers: CORS_HEADERS }) }
+      const id = payload?.requestId
+      if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id))
+        return new Response('Invalid request ID', { status: 400, headers: CORS_HEADERS })
+      if (url.pathname === '/v1/audio/cancel-stream') {
+        streams.get(id)?.abort()
+        return new Response(null, { status: 204, headers: CORS_HEADERS })
+      }
+      if (streams.has(id) || streams.size >= 4) return new Response('Busy', { status: 409, headers: CORS_HEADERS })
+      let text: string
+      try { text = parseMaiChiRequest(payload) } catch { return new Response('Invalid speech request', { status: 400, headers: CORS_HEADERS }) }
+      const aborter = new AbortController()
+      streams.set(id, aborter)
+      const abort = () => aborter.abort()
+      request.signal.addEventListener('abort', abort, { once: true })
+      if (request.signal.aborted) abort()
+      const encoder = new TextEncoder()
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const send = (data: object) => {
+            if (!aborter.signal.aborted) {
+              try { controller.enqueue(encoder.encode(JSON.stringify(data) + '\n')) }
+              catch { abort() }
+            }
+          }
+          const result = work.then(() => streamMaiChi(text, aborter.signal, audioBase64 => send({ type: 'chunk', audioBase64 })))
+          work = result.then(() => {}, () => {})
+          void result.then(() => send({ type: 'done' }), () => send({ type: 'error' })).finally(() => {
+            streams.delete(id)
+            request.signal.removeEventListener('abort', abort)
+            try { controller.close() } catch {}
+          }).catch(() => {})
+        },
+        cancel() { abort() },
+      })
+      return new Response(body, { headers: { ...CORS_HEADERS, 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' } })
+    }
+
     if (url.host === 'local' && url.pathname === '/v1/audio/release-idle') {
       const origin = request.headers.get('Origin')
       if (origin && origin !== 'null' && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin))

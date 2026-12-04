@@ -5,7 +5,7 @@ import process from 'node:process'
 import { createInterface } from 'node:readline'
 
 type JobResult = { id: number, ok: boolean, elapsedMs?: number, audioBase64?: string, error?: string }
-type Pending = { resolve: (result: JobResult) => void, reject: (error: Error) => void }
+type Pending = { resolve: (result: JobResult) => void, reject: (error: Error) => void, chunk?: (audioBase64: string) => void }
 
 let processHandle: ChildProcessWithoutNullStreams | undefined
 let bootPromise: Promise<void> | undefined
@@ -112,6 +112,10 @@ function ensureMaiChiWorker(): Promise<void> {
         console.info('[BÔNG Mai Chi] Local Vietnamese model ready.')
         resolveReady()
       }
+      if (data.type === 'chunk' && typeof data.id === 'number' && typeof data.audioBase64 === 'string') {
+        jobs.get(data.id)?.chunk?.(data.audioBase64)
+        return
+      }
       if (data.type === 'result' && typeof data.id === 'number') {
         const job = jobs.get(data.id)
         if (!job)
@@ -204,4 +208,42 @@ export async function synthesizeMaiChi(text: string, signal?: AbortSignal): Prom
   const audio = new Uint8Array(wav)
   rememberAudio(text, audio)
   return audio
+}
+
+// The protocol serializes jobs. Cancellation is cooperative between generated
+// chunks, preserving the loaded model; the timeout is a last-resort safeguard.
+export async function streamMaiChi(text: string, signal: AbortSignal, onChunk: (audioBase64: string) => void): Promise<void> {
+  signal.throwIfAborted()
+  await ensureMaiChiWorker()
+  signal.throwIfAborted()
+  const child = processHandle
+  if (!child) throw new Error('Mai Chi worker unavailable')
+  const id = ++sequence
+  await new Promise<void>((resolve, reject) => {
+    let settled = false
+    const finish = (error?: Error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
+      jobs.delete(id)
+      error ? reject(error) : resolve()
+    }
+    const abort = () => {
+      if (!settled && processHandle === child)
+        child.stdin.write(JSON.stringify({ type: 'cancel', id }) + '\n', () => {})
+    }
+    const timer = setTimeout(() => {
+      if (processHandle === child) stopWorker('Mai Chi stream timeout')
+      finish(new Error('Mai Chi stream timeout'))
+    }, 90_000)
+    jobs.set(id, {
+      resolve: () => finish(signal.aborted ? new Error('Cancelled') : undefined),
+      reject: finish,
+      chunk: audio => { if (!signal.aborted) onChunk(audio) },
+    })
+    signal.addEventListener('abort', abort, { once: true })
+    child.stdin.write(JSON.stringify({ id, text, stream: true }) + '\n', 'utf8', err => { if (err) finish(err) })
+    if (signal.aborted) abort()
+  })
 }

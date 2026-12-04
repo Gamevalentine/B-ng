@@ -1,40 +1,89 @@
 import base64
 import io
 import json
+import queue
 import sys
+import threading
 import time
 
-import soundfile as sf
-
 import numpy as np
+import soundfile as sf
 from zerotts import ZeroTTS, normalize_vi_text
 from zerotts.chunking import chunk_text, clean_segment_punctuation, normalize_punctuation
 
-# All model files and temp files live on E:, with no network at inference time.
-model = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS")
-print(json.dumps({"type": "ready", "voice": "maichi"}), flush=True)
+model = ZeroTTS.from_pretrained("zeroweight-ai/ZeroTTS", local_files_only=True)
+pending = queue.Queue()
+events = {}
+lock = threading.Lock()
 
-for raw in sys.stdin:
+def read_commands():
+    for raw in sys.stdin:
+        try:
+            job = json.loads(raw)
+            job_id = int(job["id"])
+            with lock:
+                if job.get("type") == "cancel":
+                    if job_id in events:
+                        events[job_id].set()
+                    continue
+                event = threading.Event()
+                events[job_id] = event
+            pending.put((job, event))
+        except Exception:
+            continue
+    with lock:
+        for event in events.values():
+            event.set()
+    pending.put(None)
+
+def encode(audio):
+    data = io.BytesIO()
+    sf.write(data, audio.reshape(-1), model.sample_rate, format="WAV")
+    return base64.b64encode(data.getvalue()).decode("ascii")
+
+threading.Thread(target=read_commands, daemon=True).start()
+print(json.dumps({"type": "ready", "voice": "maichi"}), flush=True)
+while True:
+    item = pending.get()
+    if item is None:
+        break
+    job, cancelled = item
+    job_id = int(job["id"])
     try:
-        job = json.loads(raw)
-        job_id = int(job["id"])
         text = str(job["text"])
         if not text.strip() or len(text) > 900:
             raise ValueError("Unsupported speech length")
+        if cancelled.is_set():
+            raise InterruptedError()
         t0 = time.monotonic()
-        # Match Mai Chi's user-preferred C reference sample.
         normalized = normalize_vi_text(text)
         segments = [clean_segment_punctuation(x) for x in chunk_text(normalize_punctuation(normalized), max_chunk_sec=12)]
-        parts = [model.synthesize(segment, voice='maichi', cfg_scale=1.5).reshape(-1) for segment in segments if segment]
-        if not parts:
-            raise ValueError('No speakable Vietnamese text')
-        audio = np.concatenate(parts)
-        data = io.BytesIO()
-        sf.write(data, audio.reshape(-1), model.sample_rate, format="WAV")
-        encoded = base64.b64encode(data.getvalue()).decode("ascii")
-        print(json.dumps({"type": "result", "id": job_id, "ok": True,
-                          "elapsedMs": round((time.monotonic() - t0) * 1000),
-                          "audioBase64": encoded}), flush=True)
+        segments = [segment for segment in segments if segment]
+        if not segments:
+            raise ValueError("No speakable Vietnamese text")
+        if job.get("stream"):
+            for segment in segments:
+                if cancelled.is_set():
+                    raise InterruptedError()
+                for audio in model.synthesize_stream(segment, voice="maichi", cfg_scale=1.5, first_chunk_frames=4, max_chunk_frames=16):
+                    if cancelled.is_set():
+                        raise InterruptedError()
+                    if audio.size:
+                        print(json.dumps({"type": "chunk", "id": job_id, "audioBase64": encode(audio)}), flush=True)
+            result = {"type": "result", "id": job_id, "ok": True}
+        else:
+            parts = []
+            for segment in segments:
+                if cancelled.is_set():
+                    raise InterruptedError()
+                parts.append(model.synthesize(segment, voice="maichi", cfg_scale=1.5).reshape(-1))
+            if cancelled.is_set():
+                raise InterruptedError()
+            result = {"type": "result", "id": job_id, "ok": True, "audioBase64": encode(np.concatenate(parts))}
+        result["elapsedMs"] = round((time.monotonic() - t0) * 1000)
+        print(json.dumps(result), flush=True)
     except Exception as exc:
-        print(json.dumps({"type": "result", "id": job.get("id") if "job" in locals() else None,
-                          "ok": False, "error": type(exc).__name__}), flush=True)
+        print(json.dumps({"type": "result", "id": job_id, "ok": False, "error": type(exc).__name__}), flush=True)
+    finally:
+        with lock:
+            events.pop(job_id, None)

@@ -39,6 +39,7 @@ import { Emotion, EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_val
 import { live2dMotionMagicProfiles, useLive2DMotionMagic, useLive2DMotionMagicSettings } from '../../features/motions/live2d'
 import { getDefinedProvider } from '../../libs/providers/providers'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID } from '../../libs/providers/providers/official'
+import { readMaiChiAudio } from '../../libs/speech/bong-maichi-stream'
 import { inferBongSpokenEmotion } from '../../libs/speech/bong-spoken-emotion'
 import { bindSpeakingStateToPlaybackManager } from '../../libs/speech/playback-speaking-state'
 import { createStageTtsSession } from '../../libs/speech/tts-session'
@@ -417,7 +418,27 @@ async function playSpecialToken(
 }
 const lipSyncNode = ref<AudioNode>()
 
+const maiChiStreams = new WeakMap<AudioBuffer, { stream: AsyncGenerator<AudioBuffer>, cancel: () => void }>()
 async function playFunction(item: Parameters<Parameters<typeof createPlaybackManager<AudioBuffer>>[0]['play']>[0], signal: AbortSignal): Promise<void> {
+  const entry = maiChiStreams.get(item.audio)
+  if (!entry) return playSingleBuffer(item, signal)
+  const { stream, cancel } = entry
+  signal.addEventListener('abort', cancel, { once: true })
+  maiChiStreams.delete(item.audio)
+  let current = item.audio
+  try {
+    while (!signal.aborted) {
+      // Decode the next chunk while the current chunk plays.
+      const next = stream.next().catch(() => ({ done: true as const, value: undefined }))
+      await playSingleBuffer({ ...item, audio: current }, signal)
+      if (signal.aborted) break
+      const result = await next
+      if (result.done) break
+      current = result.value
+    }
+  } finally { signal.removeEventListener('abort', cancel); cancel(); await stream.return(undefined).catch(() => {}) }
+}
+async function playSingleBuffer(item: Parameters<Parameters<typeof createPlaybackManager<AudioBuffer>>[0]['play']>[0], signal: AbortSignal): Promise<void> {
   if (!audioContext || !item.audio)
     return
 
@@ -458,6 +479,7 @@ async function playFunction(item: Parameters<Parameters<typeof createPlaybackMan
     }
 
     const stopPlayback = () => {
+      signal.removeEventListener('abort', stopPlayback)
       try {
         source.stop()
         source.disconnect()
@@ -606,6 +628,24 @@ const speechPipeline = createSpeechPipeline<AudioBuffer>({
         supportsSSML: speechStore.supportsSSML,
       })
 
+      if (activeSpeechProvider.value === 'bong-zerotts-local' && voice.id === 'vi-VN-maichi' && model === 'zerotts-maichi' && typeof window !== 'undefined') {
+        const controller = new AbortController()
+        const cancel = () => controller.abort()
+        const combined = AbortSignal.any([signal, controller.signal])
+        const stream = readMaiChiAudio(speechRequest.input, audioContext, combined)
+        combined.addEventListener('abort', () => { void stream.return(undefined).catch(() => {}) }, { once: true })
+        try {
+          const first = await stream.next()
+          if (!first.done) {
+            maiChiStreams.set(first.value, { stream, cancel })
+            return first.value
+          }
+        } catch {
+          // Only fall back before any chunk has reached playback.
+          signal.throwIfAborted()
+        }
+        await stream.return(undefined).catch(() => {})
+      }
       // Non-streaming providers only: synth via REST. Streaming provider
       // was already early-returned above; it owns its own ws path opened
       // in `onBeforeMessageComposed`.
