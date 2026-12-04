@@ -305,7 +305,9 @@ const modelSettingsRuntimeSnapshot = computed<ModelSettingsRuntimeSnapshot>(() =
  * - {@link setIgnoreMouseEvents}
  */
 function handleFadeOnHoverInteractionChange() {
-  if (stagePaused.value) {
+  // BÔNG Windows preview: prioritize recoverable controls over native click-through.
+  // A transparent always-on-top window can otherwise strand the user outside its controls.
+  if (/Windows/i.test(navigator.userAgent) || stagePaused.value) {
     isIgnoringMouseEvents.value = false
     shouldFadeOnCursorWithin.value = false
     setIgnoreMouseEvents([false, { forward: true }])
