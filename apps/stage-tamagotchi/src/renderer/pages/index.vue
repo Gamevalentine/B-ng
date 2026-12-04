@@ -45,6 +45,7 @@ import { useScreenAmbientLight } from '../composables/use-screen-ambient-light'
 import { stageOpaqueAttribute } from '../composables/use-stage-painted-mask'
 import { useControlsIslandStore } from '../stores/controls-island'
 import { useStageWindowLifecycleStore } from '../stores/stage-window-lifecycle'
+import { normalizeBongWakePhrase } from '../utils/bong-transcript'
 import { resolveFadeOnHoverInteraction } from '../utils/fade-on-hover'
 import { shouldSampleStageTransparency } from '../utils/stage-three-transparency'
 import { createVoiceInputInteractionLifecycle } from '../utils/voice-input-lifecycle'
@@ -383,7 +384,8 @@ const chatSession = useChatSessionStore()
 const streamingTranscriptionUnavailable = ref(false)
 const shouldUseStreamInput = computed(() => supportsStreamInput.value && !!stream.value && !streamingTranscriptionUnavailable.value)
 const voiceTranscriptBuffer = createTranscriptBuffer({
-  flushDelayMs: 1200,
+  // Recorder fallback only: reduce the wait after the final ASR fragment.
+  flushDelayMs: 500,
   maxBufferedTextLength: 90,
   async flush(text) {
     await sendVoiceInputTextToChat(text)
@@ -611,7 +613,7 @@ function handleStreamingSentenceEnd(delta: string) {
   if (isVoiceInputSuppressed())
     return
 
-  const finalText = delta
+  const finalText = normalizeBongWakePhrase(delta)
   if (!finalText || !finalText.trim())
     return
 
@@ -637,7 +639,7 @@ function handleStreamingSpeechEnd(text: string) {
   if (isVoiceInputSuppressed())
     return
 
-  postSpeakerCaption(text, 'replace')
+  postSpeakerCaption(normalizeBongWakePhrase(text), 'replace')
 }
 
 /** Reads the listening generation attached to recorder-backed transcription metadata. */
@@ -664,9 +666,10 @@ const voiceInputSession = useVoiceInputSession(stream, {
   inspectAfterTranscription: ({ metadata }) => inspectVoiceInputProviderRequestGate(getVoiceInputGeneration(metadata)),
   onRecordingReady: () => ({ generation: voiceInputGeneration }),
   onTranscriptionResult: ({ text }) => {
-    postSpeakerCaption(text)
-    toast(`Voice input transcribed: ${text}`)
-    voiceTranscriptBuffer.push(text)
+    const correctedText = normalizeBongWakePhrase(text)
+    postSpeakerCaption(correctedText)
+    toast(`Voice input transcribed: ${correctedText}`)
+    voiceTranscriptBuffer.push(correctedText)
   },
   onTranscriptionEmpty: () => {
     if (transcriptionError.value) {

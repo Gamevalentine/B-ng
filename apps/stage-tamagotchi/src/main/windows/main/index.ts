@@ -22,13 +22,14 @@ import { defineInvokeHandler } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/main'
 import { initScreenCaptureForWindow } from '@proj-airi/electron-screen-capture/main'
 import { defu } from 'defu'
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, screen } from 'electron'
 import { isLinux, isMacOS } from 'std-env'
 import { array, number, object, optional, string } from 'valibot'
 
 import icon from '../../../../resources/icon.png?asset'
 
 import { electronStartDraggingWindow } from '../../../shared/eventa'
+import { clampBoundsWithinRect } from '../../../shared/utils/electron/display'
 import { onAppBeforeQuit } from '../../libs/bootkit/lifecycle'
 import { baseUrl, getElectronMainDirname, load, withHashRoute } from '../../libs/electron/location'
 import { createConfig } from '../../libs/electron/persistence'
@@ -97,6 +98,32 @@ export async function setupMainWindow(params: {
     // https://stackoverflow.com/questions/39835282/set-browserwindow-always-on-top-even-other-app-is-in-fullscreen-electron-mac
     type: isMacOS ? 'panel' : undefined,
     ...transparentWindowConfig(),
+  })
+
+  // Keep the floating companion above the taskbar. Persisted positions can
+  // become invalid after dragging, changing DPI, or switching displays.
+  function keepCompanionInWorkArea() {
+    if (window.isDestroyed())
+      return
+
+    const current = window.getBounds()
+    const area = screen.getDisplayMatching(current).workArea
+    const safeArea = { ...area, height: Math.max(1, area.height - 16) }
+    const adjusted = clampBoundsWithinRect(current, safeArea)
+    if (current.x !== adjusted.x || current.y !== adjusted.y
+      || current.width !== adjusted.width || current.height !== adjusted.height) {
+      window.setBounds(adjusted)
+    }
+  }
+
+  keepCompanionInWorkArea()
+  window.on('moved', keepCompanionInWorkArea)
+  window.on('resized', keepCompanionInWorkArea)
+  screen.on('display-metrics-changed', keepCompanionInWorkArea)
+  screen.on('display-removed', keepCompanionInWorkArea)
+  window.once('closed', () => {
+    screen.off('display-metrics-changed', keepCompanionInWorkArea)
+    screen.off('display-removed', keepCompanionInWorkArea)
   })
 
   if (params.onWindowCreated) {

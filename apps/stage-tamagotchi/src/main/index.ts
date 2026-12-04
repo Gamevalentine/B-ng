@@ -40,6 +40,7 @@ import { setupExtensionHost } from './services/airi/plugins'
 import { setupArtistryBridge } from './services/airi/widgets/artistry-bridge'
 import { setupAutoUpdater } from './services/electron/auto-updater'
 import { setupGlobalShortcutService } from './services/electron/global-shortcut'
+import { setupBongPiperTtsProtocol } from './services/electron/bong-piper-tts'
 import { setupPermissionHandlers } from './services/electron/media-permissions'
 import { setupSherpawModelAssetsProtocol } from './services/electron/sherpaw-model-assets'
 import { setupTray } from './tray'
@@ -64,10 +65,10 @@ import { setupWidgetsWindowManager } from './windows/widgets'
 ipcMain.setMaxListeners(100)
 
 setElectronMainDirname(dirname(fileURLToPath(import.meta.url)))
-protocol.registerSchemesAsPrivileged([{
-  scheme: 'airi-sherpaw',
-  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
-}])
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'airi-sherpaw', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+  { scheme: 'airi-bong-tts', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+])
 setGlobalFormat(Format.Pretty)
 setGlobalLogLevel(LogLevel.Log)
 setupDebugger()
@@ -217,6 +218,7 @@ app.whenReady().then(async () => {
 
   setupVietnameseApplicationMenu()
   setupSherpawModelAssetsProtocol(resolve(getElectronMainDirname(), '..', 'renderer'))
+  setupBongPiperTtsProtocol()
   setupPermissionHandlers(session.defaultSession, hasSelectedScreenCaptureSource)
 
   // Initialize file logger and register the hook

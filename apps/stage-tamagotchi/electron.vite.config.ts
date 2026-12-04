@@ -121,6 +121,10 @@ export default defineConfig({
     },
 
     optimizeDeps: {
+      // On Windows/exFAT, avoid Rolldown dependency scanning of workspace source packages.
+      noDiscovery: true,
+      // Prebundle the CJS dependency imported by @moeru/eventa.
+      include: ['picomatch', 'extend', 'localforage', 'html2canvas', 'url', '@pixi/utils', 'eventemitter3', 'debug', 'jszip'],
       exclude: [
         // Internal Packages
         '@proj-airi/stage-ui/*',
@@ -165,6 +169,9 @@ export default defineConfig({
     },
 
     server: {
+      // Bind explicitly to IPv4 so Electron reloads never resolve localhost to an
+      // address family that Vite is not listening on during local Windows development.
+      host: '127.0.0.1',
       fs: {
         // To mute errors like:
         //   The request id ".../node_modules/@fontsource/sniglet/files/sniglet-latin-400-normal.woff" is outside of Vite serving allow list.
@@ -251,8 +258,8 @@ export default defineConfig({
       // https://github.com/JohnCampionJr/vite-plugin-vue-layouts
       Layouts({
         layoutsDirs: [
-          resolve(import.meta.dirname, 'src', 'renderer', 'layouts'),
           resolve(import.meta.dirname, '..', '..', 'packages', 'stage-layouts', 'src', 'layouts'),
+          resolve(import.meta.dirname, 'src', 'renderer', 'layouts'),
         ],
         pagesDirs: [resolve(import.meta.dirname, 'src', 'renderer', 'pages')],
       }),
@@ -269,7 +276,14 @@ export default defineConfig({
       Sherpaw({
         models: sherpawModels,
         developmentModels: sherpawModels,
-        bundledModels: env.SHERPAW_BUNDLE_MODELS === 'true' ? sherpawModels : [],
+        // BÔNG ships the pinned Vietnamese Zipformer offline by default.
+        // SHERPAW_BUNDLE_MODELS=true keeps the full upstream catalogue;
+        // =false opts out explicitly for a lightweight distribution build.
+        bundledModels: env.SHERPAW_BUNDLE_MODELS === 'true'
+          ? sherpawModels
+          : env.SHERPAW_BUNDLE_MODELS === 'false'
+            ? []
+            : [zipformerMultilingual],
         cacheDir: sharedCacheDir,
       }),
       DownloadLive2DSDK(),
