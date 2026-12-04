@@ -25,6 +25,21 @@ export const useSpeechOutputControlStore = defineStore('speech-output-control', 
     if (text?.trim()) recentSpokenText.value = [...recentSpokenText.value.slice(-2), text.slice(0, 1200)]
   }
   function clearSpokenText() { recentSpokenText.value = [] }
+  // Session-only timings, no transcript, no raw audio, no network.
+  const voiceTiming = ref<{ vadEnd: number, submitted: number, firstToken?: number, playbackDispatch?: number }>()
+  function beginVoiceTiming(vadEnd: number) {
+    const now = Date.now()
+    voiceTiming.value = { vadEnd: vadEnd > 0 && now - vadEnd < 8000 ? vadEnd : now, submitted: now }
+  }
+  function noteVoiceToken() {
+    const t = voiceTiming.value
+    if (t && !t.firstToken && Date.now() - t.submitted < 60000) t.firstToken = Date.now()
+  }
+  function noteVoicePlayback() {
+    const t = voiceTiming.value
+    if (t && t.firstToken && !t.playbackDispatch && Date.now() - t.submitted < 60000) t.playbackDispatch = Date.now()
+  }
+  function clearVoiceTiming() { voiceTiming.value = undefined }
   const { data: incomingStopRequest, post: broadcastStopRequest } = useBroadcastChannel<SpeechOutputStopRequest, SpeechOutputStopRequest>({
     name: 'airi-speech-output-control',
   })
@@ -80,6 +95,11 @@ export const useSpeechOutputControlStore = defineStore('speech-output-control', 
     recentSpokenText,
     noteSpokenText,
     clearSpokenText,
+    voiceTiming,
+    beginVoiceTiming,
+    noteVoiceToken,
+    noteVoicePlayback,
+    clearVoiceTiming,
     speechMuted,
     requestStopSpeaking,
     setSpeechMuted,

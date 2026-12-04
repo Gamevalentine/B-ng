@@ -12,8 +12,12 @@ export function isLikelyBongEcho(text: string, recent: readonly string[]) {
     const spoken = normalize(line)
     if (!spoken) return false
     if ((' ' + spoken + ' ').includes(' ' + input + ' ')) return true
-    const reference = new Set(spoken.split(' '))
-    return words.length >= 3 && words.filter(word => reference.has(word)).length / words.length >= 0.8
+    // Preserve word order; shared vocabulary alone is not enough to call it echo.
+    if (words.length < 4) return false
+    const ref = spoken.split(' ')
+    const pairs = new Set(ref.slice(1).map((word, i) => ref[i] + ' ' + word))
+    const matches = words.slice(1).filter((word, i) => pairs.has(words[i] + ' ' + word)).length
+    return matches / (words.length - 1) >= 0.75
   })
 }
 

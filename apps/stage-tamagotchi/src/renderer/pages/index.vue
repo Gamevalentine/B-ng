@@ -48,6 +48,7 @@ import { useControlsIslandStore } from '../stores/controls-island'
 import { useStageWindowLifecycleStore } from '../stores/stage-window-lifecycle'
 import { useCharacterNotebookStore } from '@proj-airi/stage-ui/stores/character'
 import { parseBongReminder } from '../utils/bong-reminder-phrase'
+import { joinVoiceFragments, shouldCommitVoiceFragment, voiceTurnHoldMs } from '../utils/bong-turn-end'
 import { decideVoiceTurn } from '../utils/bong-voice-turn'
 import { isBongStopPhrase } from '../utils/bong-stop-phrase'
 import { normalizeBongWakePhrase } from '../utils/bong-transcript'
@@ -382,7 +383,7 @@ const hearingStore = useHearingStore()
 const { activeTranscriptionModel, activeTranscriptionProvider } = storeToRefs(hearingStore)
 const hearingPipeline = useHearingSpeechInputPipeline()
 const { removeStreamingTranscriptionConsumer, transcribeForMediaStream, stopStreamingTranscription } = hearingPipeline
-const { error: transcriptionError, supportsStreamInput } = storeToRefs(hearingPipeline)
+const { error: transcriptionError, supportsStreamInput, isListeningToUtterance, isTranscribing } = storeToRefs(hearingPipeline)
 const transcriptionConsumerId = 'stage-tamagotchi:voice-input'
 const chatStore = useChatStore()
 const chatSession = useChatSessionStore()
@@ -391,6 +392,39 @@ const notebook = useCharacterNotebookStore()
 const bargeEnabled = useLocalStorage('bong/voice-stop-enabled', false)
 const conversationMode = useLocalStorage('bong/conversation-mode', false)
 let voiceTurnBusy = false
+let pendingVoiceFragment: { text: string, session: string, created: number } | undefined
+let pendingVoiceTimer: ReturnType<typeof setTimeout> | undefined
+let lastVadEnd = 0
+function clearPendingVoiceFragment() {
+  if (pendingVoiceTimer) clearTimeout(pendingVoiceTimer)
+  pendingVoiceTimer = undefined
+  pendingVoiceFragment = undefined
+}
+function scheduleVoiceFragment(delay: number) {
+  if (pendingVoiceTimer) clearTimeout(pendingVoiceTimer)
+  pendingVoiceTimer = setTimeout(() => {
+    pendingVoiceTimer = undefined
+    const pending = pendingVoiceFragment
+    if (!pending) return
+    const action = shouldCommitVoiceFragment({
+      listening: isListeningToUtterance.value,
+      transcribing: isTranscribing.value,
+      enabled: enabled.value && conversationMode.value && !nowSpeaking.value && !isVoiceInputSuppressed(),
+      sameSession: pending.session === chatSession.activeSessionId,
+      elapsedMs: Date.now() - pending.created,
+    })
+    if (action === 'wait') { scheduleVoiceFragment(150); return }
+    clearPendingVoiceFragment()
+    if (action === 'commit') void handleStreamingSentenceEnd(pending.text, true)
+  }, delay)
+}
+watch(isListeningToUtterance, listening => {
+  if (!listening) lastVadEnd = Date.now()
+})
+watch([enabled, conversationMode, () => chatSession.activeSessionId], () => {
+  clearPendingVoiceFragment()
+  speechOutput.clearVoiceTiming()
+})
 let lastVoiceFinal = { text: '', at: 0 }
 let reminderTimer: ReturnType<typeof setInterval> | undefined
 function checkLocalReminders() {
@@ -646,8 +680,19 @@ async function sendVoiceInputTextToChat(text: string) {
 }
 
 /** Sends completed streaming-ASR sentences to captions and chat. */
-async function handleStreamingSentenceEnd(delta: string) {
-  const finalText = normalizeBongWakePhrase(delta)
+async function handleStreamingSentenceEnd(delta: string, forceCommit = false) {
+  let finalText = normalizeBongWakePhrase(delta)
+  if (conversationMode.value && enabled.value && !nowSpeaking.value && !isVoiceInputSuppressed() && !isBongStopPhrase(finalText) && !forceCommit) {
+    const previous = pendingVoiceFragment
+    if (previous && previous.session === chatSession.activeSessionId) finalText = joinVoiceFragments(previous.text, finalText)
+    clearPendingVoiceFragment()
+    const hold = voiceTurnHoldMs(finalText)
+    if (hold) {
+      pendingVoiceFragment = { text: finalText, session: chatSession.activeSessionId, created: previous?.created ?? Date.now() }
+      scheduleVoiceFragment(hold)
+      return
+    }
+  } else if (isBongStopPhrase(finalText)) clearPendingVoiceFragment()
   const decision = decideVoiceTurn(finalText, {
     enabled: enabled.value,
     speaking: nowSpeaking.value,
@@ -659,6 +704,7 @@ async function handleStreamingSentenceEnd(delta: string) {
     recentSpeech: speechOutput.recentSpokenText,
   })
   if (decision.action === 'ignore' || voiceTurnBusy) return
+  if (decision.action === 'stop') clearPendingVoiceFragment()
   const now = Date.now()
   if (finalText === lastVoiceFinal.text && now - lastVoiceFinal.at < 1000) return
   lastVoiceFinal = { text: finalText, at: now }
@@ -677,6 +723,7 @@ async function handleStreamingSentenceEnd(delta: string) {
     postSpeakerCaption(decision.text, 'replace')
     // Do not hold the turn gate for the whole Gemini request; another
     // recognized utterance can interrupt that request while it is thinking.
+    speechOutput.beginVoiceTiming(lastVadEnd)
     void sendVoiceInputTextToChat(decision.text)
   } catch (error) { reportVoiceInputFailure('voice turn', error) }
   finally { voiceTurnBusy = false }
@@ -788,6 +835,7 @@ async function startAudioInteractionConsumers() {
  */
 async function stopAudioInteractionConsumers(options: StopAudioInteractionOptions = {}) {
   const flushTranscript = options.flushTranscript ?? true
+  clearPendingVoiceFragment()
 
   clearAssistantSpeechResumeTimer()
   clearHearingInput()
@@ -838,6 +886,7 @@ watch([activeTranscriptionProvider, activeTranscriptionModel, supportsStreamInpu
 
 watch(nowSpeaking, async (speaking) => {
   if (speaking) {
+    clearPendingVoiceFragment()
     clearAssistantSpeechResumeTimer()
     if (canVoiceStop.value) return
     try {
@@ -864,6 +913,7 @@ watch(canVoiceStop, (allowed) => {
 // BÔNG opens directly into the companion. AI setup stays available in settings.
 
 onUnmounted(() => {
+  clearPendingVoiceFragment()
   if (reminderTimer) clearInterval(reminderTimer)
   removeStreamingTranscriptionConsumer(transcriptionConsumerId)
   for (const [timer, sourceId] of hearingInputClearTimers) {

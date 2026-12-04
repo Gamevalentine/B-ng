@@ -16,4 +16,5 @@ describe('BÔNG conversational turn gate', () => {
   it('blocks if microphone is disabled', () => expect(decideVoiceTurn('Khoan đã anh hỏi thêm', { ...defaults, enabled: false })).toEqual({ action: 'ignore' }))
   it('blocks during speaker cooldown', () => expect(decideVoiceTurn('Khoan đã anh hỏi thêm', { ...defaults, suppressed: true })).toEqual({ action: 'ignore' }))
   it('preserves queued quiet turns outside opt-in mode', () => expect(decideVoiceTurn('Anh hỏi thêm', { ...defaults, speaking: false, thinking: true, natural: false })).toEqual({ action: 'send', text: 'Anh hỏi thêm' }))
+  it('does not mistake reordered vocabulary for an echo', () => expect(isLikelyBongEcho('Ngày mai em giải thích lịch học', defaults.recentSpeech)).toBe(false))
 })
